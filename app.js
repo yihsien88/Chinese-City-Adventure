@@ -1,6 +1,9 @@
 // 華語城市大冒險：遊戲引擎（七種動態鷹架、DDA、後設認知、事件紀錄）＋介面
 "use strict";
 
+// 教師模式：網址加上 ?teacher=1 才顯示教師儀表板、模擬玩家與全部紀錄管理；一般玩家看不到
+const TEACHER = new URLSearchParams(location.search).get("teacher") === "1";
+
 // name：教師儀表板用（中文）；en：玩家看到的卡片標題（英文，不用術語）
 const SC = {
   cognitive: { name: "認知", en: "💡 Let's understand it", help: "Explanations", color: "#2563eb" },
@@ -69,7 +72,7 @@ function newState(player, mode, profile) {
     withheld: {}, strategy: "keyword",
     consecutiveWrong: 0, noCheckStreak: 0, stratFail: 0, relationErrs: {}, indepStreak: 0,
     attemptsLog: [], qLog: [], events: [], traces: [], watches: [], cards: [],
-    cardSeq: 0, traceSeq: 0, lastAction: Date.now(), npcSay: "", flash: "", showDash: true, simDelay: 500,
+    cardSeq: 0, traceSeq: 0, lastAction: Date.now(), npcSay: "", flash: "", showDash: TEACHER, simDelay: 500,
   };
 }
 
@@ -775,7 +778,7 @@ function titleHTML() {
       <button class="btn primary" data-act="start">Start ▶</button>
       <p class="muted">Night Market → Taking the MRT → Birthday Party, then a final task at the clinic (no hints).</p>
     </div>
-    <div class="panel">
+    ${TEACHER ? `<div class="panel">
       <h3>模擬玩家（成果展示用）</h3>
       <p class="muted">系統會自動扮演五種玩家，重現「觀察 → 診斷 → 鷹架 → 反應 → 調整」的歷程，右側儀表板可直接截圖。</p>
       <div class="sims">${sims}</div>
@@ -788,7 +791,7 @@ function titleHTML() {
       <button class="btn ghost" data-act="export-all-csv">匯出所有紀錄（CSV）</button>
       <button class="btn ghost danger" data-act="clear">清除所有紀錄</button>
       <span class="muted">目前累積 ${allEvents().length} 筆事件</span>
-    </div>
+    </div>` : ""}
   </div>`;
 }
 
@@ -802,7 +805,7 @@ function headerHTML(topOnly) {
     <div class="right">
       ${L.hintCost ? `<span class="pill">🎫 Travel points ${G.points}</span>` : ""}
       ${G.mode === "sim" ? `<span class="pill sim">🤖 模擬中：${esc(SIM.PROFILES[G.profile].name)}</span>` : ""}
-      <button class="btn ghost tiny" data-act="toggle-dash">${G.showDash ? "隱藏" : "顯示"}儀表板</button>
+      ${TEACHER ? `<button class="btn ghost tiny" data-act="toggle-dash">${G.showDash ? "隱藏" : "顯示"}儀表板</button>` : ""}
     </div>
   </div>${topOnly ? "" : `
   <div class="levelhead">
@@ -1153,7 +1156,7 @@ function updateIdleDisplay() {
 
 function renderDash() {
   const el = document.getElementById("dash");
-  if (!G || !G.showDash) { el.innerHTML = ""; el.classList.add("hidden"); return; }
+  if (!G || !G.showDash || !TEACHER) { el.innerHTML = ""; el.classList.add("hidden"); return; }
   el.classList.remove("hidden");
   const m = metrics();
   const bars = Object.entries(SC).map(([k, s]) => {
@@ -1203,14 +1206,14 @@ document.addEventListener("click", (ev) => {
   const q = G && G.q;
   switch (act) {
     case "start": startGame(val("player-id").trim() || "P01", "play"); return;
-    case "sim": if (window.SIM) SIM.run(a.dataset.key, +val("sim-speed") || 450); return;
+    case "sim": if (TEACHER && window.SIM) SIM.run(a.dataset.key, +val("sim-speed") || 450); return;
     case "home": if (window.SIM) SIM.stop(); G = null; renderGame(); document.getElementById("dash").innerHTML = ""; return;
-    case "clear": if (confirm("確定要清除這台電腦上所有遊戲紀錄嗎？此動作無法復原。")) { localStorage.removeItem(STORE_KEY); renderGame(); } return;
+    case "clear": if (TEACHER && confirm("確定要清除這台電腦上所有遊戲紀錄嗎？此動作無法復原。")) { localStorage.removeItem(STORE_KEY); renderGame(); } return;
     case "export-all-json": download("gbl_events_all.json", JSON.stringify(allEvents(), null, 1), "application/json"); return;
     case "export-all-csv": download("gbl_events_all.csv", toCSV(allEvents()), "text/csv"); return;
     case "export-json": download(`gbl_events_${G.player}.json`, JSON.stringify(G.events, null, 1), "application/json"); return;
     case "export-csv": download(`gbl_events_${G.player}.csv`, toCSV(G.events), "text/csv"); return;
-    case "toggle-dash": G.showDash = !G.showDash; renderAll(); return;
+    case "toggle-dash": if (!TEACHER) return; G.showDash = !G.showDash; renderAll(); return;
     case "plan-submit": submitPlan({ goal: val("plan-goal"), strategy: val("plan-strategy"), predict: val("plan-predict") }); return;
     case "sub": selectSubtask(a.dataset.key); return;
     case "opt": q.sel = a.dataset.v; G.lastAction = now(); renderAll(); return;
