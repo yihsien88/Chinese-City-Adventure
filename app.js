@@ -1,9 +1,6 @@
 // 華語城市大冒險：遊戲引擎（七種動態鷹架、DDA、後設認知、事件紀錄）＋介面
 "use strict";
 
-// 教師模式：網址加上 ?teacher=1 才顯示教師儀表板、模擬玩家與全部紀錄管理；一般玩家看不到
-const TEACHER = new URLSearchParams(location.search).get("teacher") === "1";
-
 // name：教師儀表板用（中文）；en：玩家看到的卡片標題（英文，不用術語）
 const SC = {
   cognitive: { name: "認知", en: "💡 Let's understand it", help: "Explanations", color: "#2563eb" },
@@ -15,7 +12,7 @@ const SC = {
   representational: { name: "工具／表徵", en: "📇 Tools", help: "Measure Word Book / pinyin", color: "#b45309" },
 };
 const ERR_EN = { concept: "Not quite", relation: "Check how the information fits together", careless: "Careless mistake", guess: "That was very fast — it looks like a guess" };
-const TOOL_EN = { measure: "📇 Measure Word Book", map: "🗺️ MRT map", budget: "💰 Budget bar", blocks: "🧩 Sentence blocks" };
+const TOOL_EN = { measure: "📇 Measure Word Book", direction: "🧭 Direction Book", map: "🗺️ MRT map", budget: "💰 Budget bar", blocks: "🧩 Sentence blocks" };
 // 玩家介面的英文（關卡有 en 就用 en）
 function lvName(l) { return (l.en && l.en.name) || l.name; }
 function lvShort(l) { return (l.en && l.en.short) || l.short; }
@@ -24,8 +21,8 @@ function stepName(L, i) { return (L.en && L.en.steps && L.en.steps[i]) || L.step
 const SC_ORDER = ["affective", "cognitive", "procedural", "strategic", "social", "metacognitive"];
 const SUPPORT_NAMES = { 4: "完整支持", 3: "部分支持", 2: "最低支持", 1: "自主完成" };
 const ERR_NAMES = { concept: "概念錯誤", relation: "關係型錯誤（路線／預算）", careless: "計算或粗心", guess: "作答過快（疑似猜測）" };
-const TOOL_NAMES = { measure: "📇 量詞圖鑑", map: "🗺️ 路線圖", budget: "💰 預算條", blocks: "🧩 句型積木" };
-const DDA_NAMES = { 3: "簡單（3 個選項）", 4: "標準（4 個選項）", 5: "困難（5 個選項＋干擾詞）" };
+const TOOL_NAMES = { measure: "📇 量詞圖鑑", direction: "🧭 方位圖鑑", map: "🗺️ 路線圖", budget: "💰 預算條", blocks: "🧩 句型積木" };
+const DDA_NAMES = { 3: "簡單（1 張量詞干擾卡）", 4: "標準（2 張量詞干擾卡）", 5: "困難（3 張量詞干擾卡）" };
 const MAX_ATTEMPTS = 5;
 const STORE_KEY = "gbl_events_all";
 
@@ -47,7 +44,7 @@ function tts(text) {
 }
 function speak(text) {
   if (!text || (G && G.mode === "sim")) return;
-  const key = window.VOICE_BY_TEXT && VOICE_BY_TEXT[text];
+  const key = typeof VOICE_BY_TEXT !== "undefined" && VOICE_BY_TEXT[text];
   if (!key || typeof Audio === "undefined") { tts(text); return; }
   try {
     if (currentAudio) currentAudio.pause();
@@ -61,7 +58,7 @@ function speak(text) {
     if (p && p.catch) p.catch(fallback);
   } catch (e) { tts(text); }
 }
-function speakKey(key) { if (window.VOICE && VOICE[key]) speak(VOICE[key]); }
+function speakKey(key) { if (typeof VOICE !== "undefined" && VOICE[key]) speak(VOICE[key]); }
 
 function newState(player, mode, profile) {
   return {
@@ -69,10 +66,10 @@ function newState(player, mode, profile) {
     screen: "plan", levelIdx: 0, lv: null, q: null,
     dda: 4, ddaCount: 0, hintLock: false, points: 100,
     support: { cognitive: 4, procedural: 4, strategic: 4, metacognitive: 4, affective: 4, social: 4, representational: 4 },
-    withheld: {}, strategy: "keyword",
+    runs: {}, withheld: {}, strategy: "keyword",
     consecutiveWrong: 0, noCheckStreak: 0, stratFail: 0, relationErrs: {}, indepStreak: 0,
     attemptsLog: [], qLog: [], events: [], traces: [], watches: [], cards: [],
-    cardSeq: 0, traceSeq: 0, lastAction: Date.now(), npcSay: "", flash: "", showDash: TEACHER, simDelay: 500,
+    cardSeq: 0, traceSeq: 0, lastAction: Date.now(), npcSay: "", flash: "", showDash: true, simDelay: 500,
   };
 }
 
@@ -101,10 +98,10 @@ function addTrace(o) {
 function trace(id) { return G.traces.find((t) => t.id === id); }
 
 // ───────────────────────── 遊戲流程 ─────────────────────────
-function startGame(player, mode, profile) {
+function startGame(player, mode, profile, levelIdx) {
   G = newState(player || "P01", mode || "play", profile || null);
   if (window.SIM && mode === "sim") G.simDelay = SIM.delay;
-  setupLevel(0);
+  setupLevel(levelIdx || 0);
   renderAll();
 }
 
@@ -112,7 +109,7 @@ function setupLevel(idx) {
   G.levelIdx = idx;
   const def = LEVELS[idx];
   G.lv = {
-    def, queue: [], pos: 0, done: {}, currentSub: null, spent: 0, toolboxOpen: !def.subtasks,
+    def, run: (G.runs[def.id] = (G.runs[def.id] || 0) + 1), pinyinOn: false, aStart: G.attemptsLog.length, queue: [], pos: 0, done: {}, currentSub: null, spent: 0, toolboxOpen: !def.subtasks,
     stats: { start: now(), hints: 0, helps: 0, errors: 0, submits: 0, correctSubmits: 0, questions: 0, firstTry: 0, scaffolds: 0 },
   };
   G.toolsOpen = new Set();
@@ -121,15 +118,23 @@ function setupLevel(idx) {
   G.toolReopen = {};
   G.cards = [];
   G.q = null;
+  G.world = null; // 每一關的地圖狀態重新開始
   G.npcSay = def.intro;
   G.screen = "plan";
+  // 關卡越後面，一開始的支持越少（之後仍依表現升降）
+  if (def.supportCap) Object.keys(G.support).forEach((k) => {
+    const from = G.support[k];
+    if (from <= def.supportCap) return;
+    G.support[k] = def.supportCap;
+    log("scaffold_adjusted", { scaffold: k, from, to: def.supportCap, reason: `進入第 ${def.id} 關，主動支持減少` });
+  });
 }
 
 function submitPlan(p) {
   const def = lvDef();
   G.strategy = p.strategy;
   G.lv.plan = p;
-  log("level_start", { difficulty: G.dda, regulation: def.regulation, goal: p.goal, strategy: p.strategy, predicted_difficulty: p.predict });
+  log("level_start", { run: G.lv.run, pinyin: def.pinyin !== false, difficulty: G.dda, regulation: def.regulation, goal: p.goal, strategy: p.strategy, predicted_difficulty: p.predict });
   log("strategy_selected", { strategy: p.strategy, source: "plan_card" });
   if (def.subtasks) { G.screen = "board"; G.npcSay = "先想一想：你要先做哪一件事？"; }
   else { G.lv.queue = def.questions.map((q) => q.id); G.lv.pos = 0; loadQuestion(G.lv.queue[0]); }
@@ -155,7 +160,8 @@ function loadQuestion(qid) {
     const correct = def.options.filter((o) => def.answer.includes(o.v));
     const wrong = def.options.filter((o) => !def.answer.includes(o.v));
     const n = transfer ? def.options.length : G.dda;
-    options = shuffle(correct.concat(wrong.slice(0, Math.max(1, n - correct.length))));
+    // 找店：哪幾間營業由訂單決定（def.open），不受 DDA 影響
+    options = def.kind === "find" ? def.options.filter((o) => !def.open || def.open.includes(o.v)) : shuffle(correct.concat(wrong.slice(0, Math.max(1, n - correct.length))));
   } else if (def.type === "order") {
     tokens = def.tokens.slice();
     if (G.dda >= 5 && def.distractor) tokens.push(def.distractor);
@@ -203,8 +209,8 @@ function nextQuestion() {
     G.cards = [];
     if (lvDef().subtasks.every((s) => lv.done[s.key])) G.screen = "diary";
     else { G.screen = "board"; G.npcSay = "完成一項了！接下來要做哪一件？"; }
-  } else if (lvDef().world) { G.q = null; G.cards = []; G.screen = "market"; G.npcSay = "都買好了嗎？回來找我吧！"; }
-  else { G.q = null; G.cards = []; G.screen = "diary"; }
+  } else if (lvDef().world === true) { G.q = null; G.cards = []; G.screen = "market"; G.npcSay = "都買好了嗎？回來找我吧！"; }
+  else { G.q = null; G.cards = []; G.screen = "diary"; if (lvDef().world) G.npcSay = "動物園到了！謝謝你帶路！"; }
   renderAll();
 }
 
@@ -230,13 +236,43 @@ function levelComplete() {
   const independence = s.questions ? s.firstTry / s.questions : 0;
   let pass = def.transfer ? independence >= def.passRule.accuracy : accuracy >= def.passRule.accuracy;
   if (def.budget && G.lv.spent > def.budget) pass = false;
+  if (def.pinyin === false && G.lv.pinyinOn) pass = false; // 第三關要在沒有拼音的情況下完成
   G.lv.summary = { accuracy, independence, pass, duration: Math.round((now() - s.start) / 1000), ...s };
   log("level_complete", {
-    result: pass ? "pass" : "not_yet", duration_s: G.lv.summary.duration, hints: s.hints, help_requests: s.helps,
+    run: G.lv.run, pinyin_turned_on: def.pinyin === false ? G.lv.pinyinOn : undefined, result: pass ? "pass" : "not_yet", duration_s: G.lv.summary.duration, hints: s.hints, help_requests: s.helps,
     errors: s.errors, scaffolds: s.scaffolds, accuracy: +accuracy.toFixed(3), independence: +independence.toFixed(3),
     spent: def.budget ? G.lv.spent : undefined, support_levels: { ...G.support }, difficulty: G.dda,
   });
 }
+
+// 第二關結束：準備好挑戰沒有拼音的第三關了嗎？
+// 看點餐（量詞）和付錢的正確率，不看找店（找錯店還是要回去點餐）；系統只建議，由玩家決定
+function readiness() {
+  const a = G.attemptsLog.slice(G.lv.aStart).filter((x) => x.level === lvDef().id && QMAP[x.qid].kind !== "find");
+  const acc = a.length ? a.filter((x) => x.correct).length / a.length : 0;
+  const hints = G.lv.stats.hints;
+  return { acc, hints, ready: acc >= 0.8 && hints <= 2 };
+}
+function chooseChallenge(choice) {
+  const r = readiness();
+  log("challenge_decision", { recommended: r.ready ? "challenge" : "practice", choice, order_pay_accuracy: +r.acc.toFixed(2), hints: r.hints });
+  addTrace({ observe: `點餐與付錢正確率 ${pct(r.acc)}、提示 ${r.hints} 次`, diagnose: r.ready ? "已準備好不靠拼音" : "還需要練習", scaffold: r.ready ? "建議挑戰沒有拼音的第三關" : "建議再練習一次第二關", response: choice === "challenge" ? "玩家選擇挑戰" : "玩家選擇再練習", decision: "系統建議、玩家決定" });
+  if (choice === "challenge") nextLevel(); else replayLevel();
+}
+function replayLevel() { setupLevel(G.levelIdx); renderAll(); }
+
+// 第三關：玩家覺得太難時，可以自己把拼音打開（再按一次關掉）
+function togglePinyin() {
+  const L = G.lv;
+  L.pinyinNow = !L.pinyinNow;
+  if (L.pinyinNow) L.pinyinOn = true;
+  log("pinyin_mode", { to: L.pinyinNow ? "on" : "off", initiated: "player", errors: L.stats.errors });
+  if (L.pinyinNow) addTrace({ observe: `第三關錯 ${L.stats.errors} 次後，玩家自己打開拼音`, diagnose: "還需要拼音支持", scaffold: "工具／表徵：恢復拼音（玩家選擇）", response: "玩家主動求助", decision: "這次不算沒有拼音過關，可以再挑戰" });
+  if (L.pinyinNow && G.q) G.q.scaffoldTypes.add("representational");
+  G.lastAction = now();
+  renderAll();
+}
+function canTogglePinyin() { return lvDef().pinyin === false && (G.lv.pinyinOn || G.lv.stats.errors >= 2 || G.lv.gaveUp); }
 
 function nextLevel() {
   if (G.levelIdx + 1 >= LEVELS.length) { G.screen = "end"; renderAll(); return; }
@@ -273,7 +309,7 @@ function submitAnswer() {
     answer: value, correct, rt_s: +rt.toFixed(1), attempt: q.attempts, hints_before: q.hints,
     checked: q.checked, uncertain: q.uncertain, strategy: G.strategy, difficulty: G.dda,
   });
-  if (!correct && def.kind === "order" && window.pyOnError) pyOnError(def);
+  if (!correct && def.kind && def.type === "order" && window.pyOnError) pyOnError(def);
   G.attemptsLog.push({ qid: def.id, level: lvDef().id, concept: def.concept, correct, errType, rt, checked: q.checked });
   if (!correct) log("error_made", { error_type: errType, concept: def.concept, step: lvDef().steps[def.step], error_count: q.attempts });
 
@@ -316,7 +352,9 @@ function feedbackText(errType, def) {
   if (lvDef().transfer) return "Not correct. Think again.";
   if (errType === "guess") return `${ERR_EN.guess}. Listen and read carefully before you answer.`;
   if (def.kind) {
-    const dir = { find: "Think about what kind of shop sells it.", order: "Think about the measure word and the word order.", pay: "Count the money again." }[def.kind];
+    const dir = { find: "Think about what kind of shop sells it.", order: "Think about the measure word and the word order.", pay: "Count the money again.",
+      ask: "Think about the word order.", walk: "Think about which corner, and which way to turn.", platform: "Look at the MRT map: the color of the line and where the train is going.",
+      transfer: "Look at the MRT map: where do the two lines meet?", place: "Think about the position word." }[def.kind];
     return `${ERR_EN[errType]}. ${dir}`;
   }
   const dir = {
@@ -331,7 +369,7 @@ function finishQuestion() {
   const q = G.q;
   const firstTry = q.attempts === 1 && !q.failed && q.hints === 0 && q.scaffoldTypes.size === 0;
   q.firstTry = firstTry;
-  G.qLog.push({ qid: q.def.id, level: lvDef().id, firstTry, failed: q.failed, hints: q.hints, attempts: q.attempts, scaffolds: [...q.scaffoldTypes], checked: q.everChecked });
+  G.qLog.push({ qid: q.def.id, level: lvDef().id, run: G.lv.run, firstTry, failed: q.failed, hints: q.hints, attempts: q.attempts, scaffolds: [...q.scaffoldTypes], checked: q.everChecked });
   G.lv.stats.questions++;
   if (firstTry) G.lv.stats.firstTry++;
   G.cards = [];
@@ -446,11 +484,13 @@ function runRules(trigger, info = {}) {
     const conceptErrs = G.attemptsLog.slice(-5).filter((a) => !a.correct && a.errType === "concept" && a.concept === def.concept);
     if (conceptErrs.length >= 2) cands.push({ type: "cognitive", reason: `「${def.concept}」在最近 5 次作答中錯了 ${conceptErrs.length} 次`, diag: "概念理解不足" });
     if (G.stratFail >= 3) cands.push({ type: "strategic", reason: `使用「${stratName(G.strategy)}」連續失敗 ${G.stratFail} 次，沒有換方法`, diag: "策略無效" });
-    if (def.discussable && L.id >= 2 && q.scaffoldTypes.size >= 2 && !q.scaffoldTypes.has("social")) cands.push({ type: "social", reason: `這一題已經用了 ${q.scaffoldTypes.size} 種鷹架仍答錯`, diag: "需要不同觀點" });
+    if (def.discussable && q.scaffoldTypes.size >= 2 && !q.scaffoldTypes.has("social")) cands.push({ type: "social", reason: `這一題已經用了 ${q.scaffoldTypes.size} 種鷹架仍答錯`, diag: "需要不同觀點" });
     if (G.noCheckStreak >= 3) cands.push({ type: "metacognitive", reason: `連續 ${G.noCheckStreak} 次沒有檢查就送出`, diag: "自我監控不足" });
     // 第一關：量詞用錯 1 次就自動打開量詞圖鑑（工具／表徵鷹架）
     if (def.isMeasureErr && def.isMeasureErr(info.value) && !G.toolsOpen.has("measure") && L.tools.includes("measure"))
       openTool("measure", true, "量詞用錯 1 次", "需要量詞的具體表徵");
+    // 第二關：方位詞用錯 1 次就打開方位圖鑑
+    if (def.openOnErr && !G.toolsOpen.has(def.openOnErr)) openTool(def.openOnErr, true, "方位詞用錯 1 次", "需要方位的具體表徵");
     if (def.tool && def.tool !== "measure" && (G.relationErrs[def.tool] || 0) >= 2 && !G.toolsOpen.has(def.tool) && L.tools.includes(def.tool)) {
       G.relationErrs[def.tool] = 0;
       openTool(def.tool, true, `關係型錯誤出現 2 次（${def.concept}）`, "資訊關係太抽象");
@@ -478,7 +518,7 @@ function stratName(v) {
 
 function showScaffold(c, trigger) {
   const q = G.q, def = q.def;
-  if (G.support[c.type] === 1) {
+  if (G.support[c.type] === 1 && trigger !== "player") { // 玩家自己要求的一定給
     G.withheld[c.type] = (G.withheld[c.type] || 0) + 1;
     if (G.withheld[c.type] < 2) {
       log("scaffold_withheld", { scaffold: c.type, reason: c.reason });
@@ -493,8 +533,9 @@ function showScaffold(c, trigger) {
   const card = { id: ++G.cardSeq, type: c.type, level, reason: c.reason, step: 1, flip: Math.random() < 0.5 };
   G.cards.push(card);
   q.scaffoldTypes.add(c.type);
-  if (c.type === "affective") { q.affCount++; if (lvDef().world) speakKey("vendor_cheer"); }
+  if (c.type === "affective") { q.affCount++; if (lvDef().world) speakKey(lvDef().world === "mrt" ? "l2_cheer" : "vendor_cheer"); }
   if (c.type === "procedural") q.procHighlight = true;
+  if (c.type === "social" && def.guide) speak(def.guide.say);
   if (c.type === "strategic") G.stratFail = 0;
   if (c.type === "metacognitive") G.noCheckStreak = 0;
   G.lv.stats.scaffolds++;
@@ -508,8 +549,9 @@ function showScaffold(c, trigger) {
 
 function openTool(tool, auto, reason, diag) {
   if (G.toolsOpen.has(tool)) return;
-  G.toolsOpen.add(tool);
   if (!G.toolAuto) G.toolAuto = new Set();
+  if (lvDef().oneTool) { G.toolsOpen.clear(); G.toolAuto.clear(); }
+  G.toolsOpen.add(tool);
   if (lvDef().subtasks) G.lv.toolboxOpen = true;
   const q = G.q;
   // before_answer：玩家在這一題作答前就自己打開（主動求助，自我調節的證據）
@@ -569,7 +611,7 @@ function doSelfCheck(source) {
   const q = G.q;
   if (!q || q.done) return;
   q.checked = true;
-  if (q.def.kind !== "find") q.highlighted = true; // 找攤位時，檢查＝再聽一次，不直接標出答案
+  if (!(q.def.kind && q.def.type === "choice")) q.highlighted = true; // 用走的回答時，檢查＝再聽一次，不直接標出關鍵字
   log("self_check", { action: q.def.audio ? "replay_audio" : "review_keywords", source });
   if (q.def.audio) speak(q.def.audio);
   G.lastAction = now();
@@ -600,6 +642,7 @@ function giveUp() {
   const q = G.q;
   if (!q || q.done) return;
   log("affect_signal", { signal: "give_up" });
+  G.lv.gaveUp = true;
   G.lastAction = now();
   if (lvDef().transfer) {
     q.done = true; q.failed = true; q.attempts = Math.max(1, q.attempts);
@@ -618,6 +661,7 @@ function smallGoal() {
     q.smallPaid = true;
   } else if (def.type === "choice") {
     const wrong = q.options.filter((o) => !def.answer.includes(o.v) && !q.struck.has(o.v));
+    if (wrong.length <= 1) q.highlighted = true; // 只開兩間店時不能再刪，改標關鍵字
     wrong.slice(1).forEach((o) => q.struck.add(o.v));
   } else {
     const first = def.tokens[0];
@@ -632,12 +676,12 @@ function applyStrategy(s) {
   if (s === "keyword") q.highlighted = true;
   else if (s === "eliminate") {
     if (q.def.type === "choice") {
-      const w = q.options.find((o) => !q.def.answer.includes(o.v) && !q.struck.has(o.v));
-      if (w) q.struck.add(w.v);
+      const w = q.options.filter((o) => !q.def.answer.includes(o.v) && !q.struck.has(o.v));
+      if (w.length > 1) q.struck.add(w[0].v); else q.highlighted = true;
     } else q.highlighted = true;
   } else if (s === "map") openTool("map", false);
   else if (s === "cards") openTool("measure", false);
-  else if (s === "plan") q.procHighlight = true;
+  else if (s === "plan") { q.procHighlight = true; q.planTip = true; }
 }
 
 function respondCard(id, action, data = {}) {
@@ -775,10 +819,11 @@ function titleHTML() {
     <div class="panel">
       <h3>Start the game</h3>
       <label>Player ID <input id="player-id" value="P01" maxlength="12"></label>
+      <label>Start from <select id="start-level">${LEVELS.map((l, i) => `<option value="${i}">${esc(lvName(l))}</option>`).join("")}</select></label>
       <button class="btn primary" data-act="start">Start ▶</button>
-      <p class="muted">Night Market → Taking the MRT → Birthday Party, then a final task at the clinic (no hints).</p>
+      <p class="muted">Night Market → Busy Night Market → Night Market without pinyin</p>
     </div>
-    ${TEACHER ? `<div class="panel">
+    <div class="panel">
       <h3>模擬玩家（成果展示用）</h3>
       <p class="muted">系統會自動扮演五種玩家，重現「觀察 → 診斷 → 鷹架 → 反應 → 調整」的歷程，右側儀表板可直接截圖。</p>
       <div class="sims">${sims}</div>
@@ -791,7 +836,7 @@ function titleHTML() {
       <button class="btn ghost" data-act="export-all-csv">匯出所有紀錄（CSV）</button>
       <button class="btn ghost danger" data-act="clear">清除所有紀錄</button>
       <span class="muted">目前累積 ${allEvents().length} 筆事件</span>
-    </div>` : ""}
+    </div>
   </div>`;
 }
 
@@ -805,7 +850,7 @@ function headerHTML(topOnly) {
     <div class="right">
       ${L.hintCost ? `<span class="pill">🎫 Travel points ${G.points}</span>` : ""}
       ${G.mode === "sim" ? `<span class="pill sim">🤖 模擬中：${esc(SIM.PROFILES[G.profile].name)}</span>` : ""}
-      ${TEACHER ? `<button class="btn ghost tiny" data-act="toggle-dash">${G.showDash ? "隱藏" : "顯示"}儀表板</button>` : ""}
+      <button class="btn ghost tiny" data-act="toggle-dash">${G.showDash ? "隱藏" : "顯示"}儀表板</button>
     </div>
   </div>${topOnly ? "" : `
   <div class="levelhead">
@@ -837,6 +882,7 @@ function planHTML() {
       <label>What I'll try first<select id="plan-strategy">${opt(L.strategies)}</select></label>
       <label>Where I might get stuck<select id="plan-predict">${opt(L.predicts, E.predicts)}</select></label>
     </div>
+    ${E.note ? `<p class="note">📌 ${esc(E.note)}</p>` : ""}
     <p class="muted">To pass: ${esc(E.passRule || L.passRule.text)}</p>
     <button class="btn primary" data-act="plan-submit">Let's go!</button>
   </div>`;
@@ -981,7 +1027,7 @@ function cardHTML(c) {
       break;
     }
     case "metacognitive": {
-      const peer = L.id >= 2 ? btn("askpeer", "Ask Xiao An") : "";
+      const peer = L.askPeer ? btn("askpeer", "Ask Xiao An") : "";
       const checkWord = L.world ? "🔊 Listen again" : "🔍 Check";
       body = c.level >= 3
         ? `<p>How do you know your answer is right? Press <b>${checkWord}</b> and find the key words before you answer.</p><p>Is your way working? Keep going, try another way${peer ? ", or ask someone" : ""}?</p>
@@ -992,19 +1038,21 @@ function cardHTML(c) {
     case "affective": {
       const s = G.lv.stats;
       const doneQ = s.questions, total = L.subtasks ? L.questions.length : G.lv.queue.length;
-      body = `${L.world ? `<p class="gift"><img src="assets/ui_sample.png" alt=""> The vendor gives you a free sample: 「${T("慢慢來，沒關係！")}」</p>` : ""}<p>💪 It's OK — everyone gets stuck when learning a new language! You've already done <b>${doneQ}</b> step${doneQ === 1 ? "" : "s"}. You can do this.</p>
+      body = `${L.world === "mrt" ? `<p class="gift">🧑‍🎓 Xiao An: 「${T("慢慢來，沒關係，我們一起想！")}」</p>` : L.world ? `<p class="gift"><img src="assets/ui_sample.png" alt=""> The vendor gives you a free sample: 「${T("慢慢來，沒關係！")}」</p>` : ""}<p>💪 It's OK — everyone gets stuck when learning a new language! You've already done <b>${doneQ}</b> step${doneQ === 1 ? "" : "s"}. You can do this.</p>
         <div class="prog"><div style="width:${Math.round((doneQ / Math.max(1, total)) * 100)}%"></div></div>
         ${c.level >= 3 ? "<p>Want to do one small step first? I'll make it easier so you only need to think about one thing.</p>" : ""}
         <div class="row">${btn("small", "Do one small step", "", "primary")}${btn("rest", "Take a break first")}</div>`;
       break;
     }
     case "social": {
-      if (c.step === 1) {
+      if (c.step === 1 && def.guide) {
+        body = `<p>🧑‍🎓 Xiao An: 「${T(def.guide.say)}」</p><div class="row">${def.guide.opts.map(([v, t]) => btn("reason", T(t), v)).join("")}</div>`;
+      } else if (c.step === 1) {
         body = `<p>🧑‍🎓 Xiao An: "Let's figure it out together! How did you choose your answer?"</p>
           <div class="row">${[["我是用猜的", "I guessed"], ["我照題目的字面意思選", "I went by the words I know"], ["我覺得選項看起來很像", "The choices looked the same to me"]].map(([v, t]) => btn("reason", t, v)).join("")}</div>`;
       } else {
-        const mine = { 我是用猜的: "I guessed", 我照題目的字面意思選: "I went by the words I know", 我覺得選項看起來很像: "The choices looked the same to me" }[c.myReason] || c.myReason;
-        body = `<p>You: "${esc(mine)}"</p><p>🧑‍🎓 Xiao An: "${T(peerLine(def))}"</p><p>Do you want to try Xiao An's way, or keep yours?</p>
+        const mine = { 我是用猜的: "I guessed", 我照題目的字面意思選: "I went by the words I know", 我覺得選項看起來很像: "The choices looked the same to me" }[c.myReason] || ((def.guide && def.guide.opts.find((o) => o[0] === c.myReason)) || [])[1] || c.myReason;
+        body = `<p>You: "${T(mine)}"</p><p>🧑‍🎓 Xiao An: "${T(peerLine(def))}"</p><p>Do you want to try Xiao An's way, or keep yours?</p>
           <div class="row">${btn("adopt", "Try Xiao An's way", "", "primary")}${btn("keep", "Keep my way")}</div>`;
       }
       break;
@@ -1022,6 +1070,11 @@ function procDemo(def) {
   if (def.kind === "find") return "Press 🔊 Listen again → catch the food name → think: what kind of shop sells it? → read the shop signs → walk there and press Space.";
   if (def.kind === "order") return "Put 我要 first → then the number → then the measure word → the food name goes last.";
   if (def.kind === "pay") return "Listen to the price for one → multiply by how many → take the exact money from your wallet → pay.";
+  if (def.kind === "ask") return "Start with 請問 → then say the place → ask the question at the end.";
+  if (def.kind === "walk") return "Press 🔊 Listen again → catch which corner (第…個路口) → catch the turn (左轉 or 右轉) → walk there.";
+  if (def.kind === "platform") return "Open 🗺️ MRT map → find 動物園站 → see which line meets the green line → walk to that line, going the right way (往…).";
+  if (def.kind === "transfer") return "Open 🗺️ MRT map → follow the red line → find where it meets the green line → get off there.";
+  if (def.kind === "place") return "Find the 便利商店 → catch the position word → walk to the building in that position.";
   if (def.type === "order") return "Find the word that starts the sentence (like 請問 or 你), then the place or time, and the verb and question word go last.";
   if (def.tool === "map") return "Find where you want to go on the map → see which line it is on → check if your station has that line.";
   if (def.audio) return "Press 🔊 to listen again → find the key words → then look at the choices.";
@@ -1051,6 +1104,7 @@ function toolPanel(t) {
     }).join("");
     return `<div class="tool"><b>📇 Measure Word Book</b><p class="muted mnote">number + <b>measure word</b> + thing</p><div class="mgrid">${cards}</div></div>`;
   }
+  if (t === "direction") return window.directionBookHTML ? directionBookHTML() : "";
   if (t === "map") return `<div class="tool"><b>🗺️ MRT map</b>${mapSVG()}</div>`;
   if (t === "budget") {
     const b = lvDef().budget || 500, sp = G.lv.spent;
@@ -1070,19 +1124,22 @@ function toolPanel(t) {
 }
 
 function mapSVG() {
-  const st = { 夜市站: [60, 110], 中央車站: [170, 110], 公園站: [270, 110], 大學站: [360, 110], 市政府站: [170, 30], 博物館站: [170, 190], 動物園站: [270, 30], 體育館站: [270, 190], 機場站: [60, 190] };
-  const line = (names, color) => `<polyline points="${names.map((n) => st[n].join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"/>`;
+  const st = { 夜市站: [50, 135], 中央車站: [165, 135], 醫院站: [275, 135], 公園站: [375, 135], 大學站: [470, 135], 市政府站: [165, 45], 博物館站: [165, 225], 動物園站: [375, 45], 體育館站: [375, 225], 機場站: [50, 225] };
+  const line = (names, color) => `<polyline points="${names.map((n) => st[n].join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>`;
   const dots = Object.entries(st).map(([n, [x, y]]) => {
-    const hub = n === "中央車站" || n === "公園站" || n === "夜市站";
-    return `<circle cx="${x}" cy="${y}" r="${hub ? 8 : 6}" fill="#fff" stroke="#334155" stroke-width="2.5"/><text x="${x + (x > 300 ? -4 : 10)}" y="${y - 10}" font-size="12" text-anchor="${x > 300 ? "end" : "start"}" fill="currentColor">${n}${n === "中央車站" ? "（start）" : ""}</text>`;
+    const hub = ["中央車站", "公園站", "夜市站"].includes(n);
+    const py = window.pyOf ? pyOf(n) : "";
+    return `<circle cx="${x}" cy="${y}" r="${hub ? 10 : 7}" fill="#fff" stroke="#334155" stroke-width="3"/>
+      <text x="${x + 12}" y="${y - 21}" font-size="15" font-weight="700" fill="currentColor">${n}</text><text x="${x + 12}" y="${y - 9}" font-size="10" fill="#92400e">${py}</text>`;
   }).join("");
-  return `<svg viewBox="0 0 400 215" class="map" role="img" aria-label="MRT map">
-    ${line(["夜市站", "中央車站", "公園站", "大學站"], "#dc2626")}
+  const names = [["#dc2626", "紅線"], ["#2563eb", "藍線"], ["#16a34a", "綠線"], ["#92400e", "棕線"]]
+    .map(([c, n], i) => `<rect x="${20 + i * 135}" y="252" width="16" height="9" fill="${c}"/><text x="${42 + i * 135}" y="262" font-size="13" fill="currentColor">${n} <tspan font-size="10" fill="#92400e">${window.pyOf ? pyOf(n) : ""}</tspan></text>`).join("");
+  return `<svg viewBox="0 0 560 272" class="map" role="img" aria-label="MRT map">
+    ${line(["夜市站", "中央車站", "醫院站", "公園站", "大學站"], "#dc2626")}
     ${line(["市政府站", "中央車站", "博物館站"], "#2563eb")}
     ${line(["動物園站", "公園站", "體育館站"], "#16a34a")}
     ${line(["夜市站", "機場站"], "#92400e")}
-    ${dots}
-    <g font-size="11" fill="currentColor"><text x="300" y="150">🔴Red 🔵Blue</text><text x="300" y="166">🟢Green 🟤Brown</text></g></svg>`;
+    ${dots}<text x="177" y="156" font-size="12" font-weight="700" fill="#b91c1c">★ start</text>${names}</svg>`;
 }
 
 function diaryHTML() {
@@ -1117,13 +1174,26 @@ function levelEndHTML() {
       <div><b>${s.duration}s</b><small>Time</small></div>
       ${L.budget ? `<div><b>${G.lv.spent} NT$</b><small>Spent (budget ${L.budget})</small></div>` : ""}
     </div>
-    <button class="btn primary" data-act="next-level">${last ? "See my results ▶" : "Next level ▶"}</button>
+    ${levelEndActions(L, s, last)}
   </div>`;
+}
+
+function levelEndActions(L, s, last) {
+  if (L.readyGate) {
+    const r = readiness();
+    const go = `<button class="btn ${r.ready ? "primary" : "ghost"}" data-act="challenge" data-v="challenge">Try without pinyin ▶</button>`;
+    const again = `<button class="btn ${r.ready ? "ghost" : "primary"}" data-act="challenge" data-v="practice">Practice this level again</button>`;
+    return `<div class="ready ${r.ready ? "yes" : ""}"><b>${r.ready ? "⭐ Ready to try without pinyin?" : "🙂 We suggest one more practice"}</b>
+      <p>${r.ready ? "You ordered and paid well. The next level has no pinyin, but you keep the Measure Word Book, hints and audio." : "The next level has no pinyin. A little more practice with ordering and paying will help. You decide!"}</p>
+      <div class="row">${r.ready ? go + again : again + go}</div></div>`;
+  }
+  const msg = L.pinyin === false && G.lv.pinyinOn ? '<p class="note">You turned pinyin on this time. When you are ready, try again without it!</p>' : "";
+  return `${msg}<div class="row"><button class="btn primary" data-act="next-level">${last ? "See my results ▶" : "Next level ▶"}</button><button class="btn ghost" data-act="replay">Play this level again</button></div>`;
 }
 
 function endHTML() {
   const byLevel = LEVELS.map((l) => {
-    const qs = G.qLog.filter((r) => r.level === l.id);
+    const qs = G.qLog.filter((r) => r.level === l.id && r.run === G.runs[l.id]); // 重玩時看最後一次
     return { l, n: qs.length, ind: qs.length ? qs.filter((r) => r.firstTry).length / qs.length : NaN, hints: qs.reduce((a, r) => a + r.hints, 0) };
   });
   return `<div class="card result">
@@ -1156,7 +1226,7 @@ function updateIdleDisplay() {
 
 function renderDash() {
   const el = document.getElementById("dash");
-  if (!G || !G.showDash || !TEACHER) { el.innerHTML = ""; el.classList.add("hidden"); return; }
+  if (!G || !G.showDash) { el.innerHTML = ""; el.classList.add("hidden"); return; }
   el.classList.remove("hidden");
   const m = metrics();
   const bars = Object.entries(SC).map(([k, s]) => {
@@ -1205,15 +1275,15 @@ document.addEventListener("click", (ev) => {
   if (G && G.mode === "sim" && !["toggle-dash", "home", "export-json", "export-csv", "speak"].includes(act)) return;
   const q = G && G.q;
   switch (act) {
-    case "start": startGame(val("player-id").trim() || "P01", "play"); return;
-    case "sim": if (TEACHER && window.SIM) SIM.run(a.dataset.key, +val("sim-speed") || 450); return;
+    case "start": startGame(val("player-id").trim() || "P01", "play", null, +val("start-level") || 0); return;
+    case "sim": if (window.SIM) SIM.run(a.dataset.key, +val("sim-speed") || 450); return;
     case "home": if (window.SIM) SIM.stop(); G = null; renderGame(); document.getElementById("dash").innerHTML = ""; return;
-    case "clear": if (TEACHER && confirm("確定要清除這台電腦上所有遊戲紀錄嗎？此動作無法復原。")) { localStorage.removeItem(STORE_KEY); renderGame(); } return;
+    case "clear": if (confirm("確定要清除這台電腦上所有遊戲紀錄嗎？此動作無法復原。")) { localStorage.removeItem(STORE_KEY); renderGame(); } return;
     case "export-all-json": download("gbl_events_all.json", JSON.stringify(allEvents(), null, 1), "application/json"); return;
     case "export-all-csv": download("gbl_events_all.csv", toCSV(allEvents()), "text/csv"); return;
     case "export-json": download(`gbl_events_${G.player}.json`, JSON.stringify(G.events, null, 1), "application/json"); return;
     case "export-csv": download(`gbl_events_${G.player}.csv`, toCSV(G.events), "text/csv"); return;
-    case "toggle-dash": if (!TEACHER) return; G.showDash = !G.showDash; renderAll(); return;
+    case "toggle-dash": G.showDash = !G.showDash; renderAll(); return;
     case "plan-submit": submitPlan({ goal: val("plan-goal"), strategy: val("plan-strategy"), predict: val("plan-predict") }); return;
     case "sub": selectSubtask(a.dataset.key); return;
     case "opt": q.sel = a.dataset.v; G.lastAction = now(); renderAll(); return;
@@ -1248,10 +1318,22 @@ document.addEventListener("click", (ev) => {
     case "uncoin": q.paid.splice(+a.dataset.k, 1); G.lastAction = now(); renderAll(); return;
     case "coin-clear": q.paid = []; G.lastAction = now(); renderAll(); return;
     case "speak-order": speak(a.dataset.say); return;
+    case "train-stay": if (window.MRT) MRT.stay(); return;
+    case "ask-xiaoan":
+      // 主動找小安討論（共同調節）：小安先問引導問題，不直接給答案
+      if (!q || q.done || G.cards.some((c) => c.type === "social")) return;
+      G.lv.stats.helps++;
+      G.lastAction = now();
+      showScaffold({ type: "social", reason: "玩家主動找小安討論", diag: "主動求助（共同調節）" }, "player");
+      renderAll();
+      return;
     case "go-xiaoan": worldGo("xiaoan"); return;
     case "task-min": G.taskMin = !G.taskMin; renderAll(); return;
     case "diary-submit": submitDiary({ hard: val("diary-hard"), help: val("diary-help"), next: val("diary-next"), text: val("diary-text") }); return;
     case "next-level": nextLevel(); return;
+    case "replay": replayLevel(); return;
+    case "challenge": chooseChallenge(a.dataset.v); return;
+    case "pinyin": if (canTogglePinyin()) togglePinyin(); return;
   }
 });
 

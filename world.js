@@ -1,4 +1,5 @@
-// 第一關「夜市點餐」的走動式場景：地圖、角色移動、攤位互動、點餐與付錢介面
+// 夜市的走動式場景（三關共用）：地圖、角色移動、攤位互動、點餐與付錢介面
+// alt()：給備用的捷運關（備用關卡/…/mrt.js）接手用的接口，目前沒有載入，一律回傳 null
 // 題目判斷、鷹架、DDA、事件紀錄仍然全部交給 app.js 的同一套引擎。
 "use strict";
 
@@ -24,8 +25,9 @@ function img(name) {
 function ready(i) { return i && i.complete && i.naturalWidth > 0; }
 
 // ───────── 狀態 ─────────
+function alt() { return G && G.lv && window.MRT && lvDef().world === "mrt" ? MRT : null; }
 function W() {
-  if (!G.world) G.world = { x: 165, y: 430, target: null, tx: null, ty: null, face: 0, moving: false, anim: 0, keys: new Set(), bag: [], found: {}, stall: null, called: {}, start: now() };
+  if (!G.world) G.world = { x: 165, y: 430, target: null, tx: null, ty: null, face: 0, moving: false, anim: 0, keys: new Set(), bag: [], found: {}, stall: null, called: {}, start: now(), path: [], trail: [], seen: {}, scene: null };
   return G.world;
 }
 function stallPoint(key) { const L = LAYOUT[key]; return { x: L.x, y: L.row === 0 ? WORLD.y0 : WORLD.y1 }; }
@@ -33,15 +35,18 @@ function stallRect(key) { const L = LAYOUT[key]; return { x: L.x - 80, y: ROW_TO
 
 function canMove() {
   if (!G || !G.lv || !lvDef().world) return false;
+  if (alt()) return alt().canMove();
   if (G.screen === "market") return true;
   return G.screen === "question" && G.q && G.q.def.kind === "find" && !G.q.done;
 }
 function isClosed(key) {
   const q = G.q;
-  if (!q || q.def.kind !== "find") return false;
-  return !q.options.some((o) => o.v === key) || q.struck.has(key);
+  if (!q) return false;
+  if (q.def.open && !q.def.open.includes(key)) return true;
+  return q.def.kind === "find" && q.struck.has(key);
 }
 function nearest() {
+  if (alt()) return alt().nearest();
   const w = W();
   let best = null, bd = 95;
   if (G.screen === "market" || G.screen === "question") {
@@ -58,6 +63,7 @@ function nearest() {
 // ───────── 互動 ─────────
 function worldInteract(key) {
   if (!G) return;
+  if (alt()) { alt().interact(key); return; }
   if (key === "xiaoan") {
     if (G.screen === "market") { deliverToXiaoan(); return; }
     G.flash = "Xiao An: \"Come back when you have bought everything!\"";
@@ -72,6 +78,7 @@ function worldInteract(key) {
 }
 
 function worldTeleport(key) {
+  if (alt()) { alt().teleport(key); return; }
   const w = W();
   const p = key === "xiaoan" ? { x: XIAOAN.x + 60, y: XIAOAN.y } : stallPoint(key);
   w.x = p.x; w.y = p.y; w.target = null; w.tx = null;
@@ -87,6 +94,7 @@ function worldGo(key) {
 }
 
 function worldSuccess(def) {
+  if (alt()) { alt().success(def); return; }
   const w = W();
   if (def.kind === "find") w.found[def.task] = true, (w.stall = def.answer[0]);
   if (def.kind === "pay") {
@@ -95,6 +103,7 @@ function worldSuccess(def) {
   }
 }
 function worldOkText(def) {
+  if (alt()) return def.ok;
   const s = STALL[def.kind === "pay" ? def.food : def.kind === "find" ? def.answer[0] : W().stall];
   if (def.kind === "find") return "老闆：「歡迎光臨！要什麼呢？」";
   if (def.kind === "order") return `老闆：「好的，${def.answer.slice(2)}，馬上來！」`;
@@ -133,6 +142,7 @@ function startLoop(canvas) {
 }
 
 function update(dt) {
+  if (alt()) { alt().update(dt); return; }
   const w = W();
   w.moving = false;
   if (!canMove()) { w.keys.clear(); w.target = null; w.tx = null; return; }
@@ -186,6 +196,7 @@ function label(ctx, text, x, y, opt = {}) {
 }
 
 function draw(ctx) {
+  if (alt()) { alt().draw(ctx); return; }
   const w = W(), t = performance.now() / 1000;
   ctx.imageSmoothingEnabled = false;
   const bg = img("bg_market");
@@ -201,7 +212,7 @@ function draw(ctx) {
     const ly = r.y + r.h + 4;
     // 招牌寫「店的種類」（飲料店、麵店…），不寫商品名稱；下面一行是拼音
     label(ctx, closed ? `${s.shop} · Closed` : `${s.shop}　$${s.price}`, r.x + r.w / 2, ly, { color: closed ? "#a99" : "#fff4e0", border: near === k ? "#ffd54a" : null });
-    if (!closed) label(ctx, pyOf(s.shop), r.x + r.w / 2, ly + 32, { size: 16, bg: "rgba(30,18,12,.65)", color: "#ffe9a8" });
+    if (!closed && !pyOff()) label(ctx, pyOf(s.shop), r.x + r.w / 2, ly + 32, { size: 16, bg: "rgba(30,18,12,.65)", color: "#ffe9a8" });
     if (near === k && !closed) label(ctx, "Space / click: talk to the vendor", r.x + r.w / 2, LAYOUT[k].row === 0 ? r.y - 20 : r.y - 22, { size: 18, bg: "rgba(255,213,74,.95)", color: "#3a2410" });
   };
   ["tea", "chicken", "noodle", "corn"].forEach(drawStall);
@@ -209,11 +220,11 @@ function draw(ctx) {
   // 小安
   const xa = img("npc_xiaoan");
   if (ready(xa)) ctx.drawImage(xa, XIAOAN.x - 48, XIAOAN.y - 92, 96, 96);
-  label(ctx, "小安 Xiǎo Ān", XIAOAN.x, XIAOAN.y - 108, { size: 18 });
+  label(ctx, pyOff() ? "小安" : "小安 Xiǎo Ān", XIAOAN.x, XIAOAN.y + 24, { size: 18 });
   if (G.screen === "market") {
-    const by = XIAOAN.y - 150 + Math.sin(t * 5) * 6;
+    const by = XIAOAN.y - 120 + Math.sin(t * 5) * 6;
     ctx.fillStyle = "#ffd54a"; ctx.beginPath(); ctx.moveTo(XIAOAN.x - 14, by); ctx.lineTo(XIAOAN.x + 14, by); ctx.lineTo(XIAOAN.x, by + 18); ctx.fill();
-    if (near === "xiaoan") label(ctx, "Space / click: give it to Xiao An", XIAOAN.x + 40, XIAOAN.y + 30, { size: 18, bg: "rgba(255,213,74,.95)", color: "#3a2410" });
+    if (near === "xiaoan") label(ctx, "Space / click: give it to Xiao An", XIAOAN.x + 70, XIAOAN.y + 62, { size: 18, bg: "rgba(255,213,74,.95)", color: "#3a2410" });
   }
 
   // 玩家
@@ -236,6 +247,7 @@ function draw(ctx) {
 // 不能走動時點地圖：說明原因
 function blockedHint() {
   const q = G.q;
+  if (alt() && G.screen === "question") return alt().blockedHint();
   if (G.screen === "plan") return "Finish the Mission Plan in the middle of the screen and press \"Let's go!\" to start walking.";
   if (G.screen === "diary") return "Finish your Travel Diary first.";
   if (G.screen === "levelEnd") return "Press the button in the middle to go to the next level.";
@@ -257,6 +269,7 @@ function onCanvasClick(ev) {
   if (!G || G.mode === "sim") return;
   if (!canMove()) { G.flash = blockedHint(); renderAll(); return; }
   const { x, y } = toWorld(ev, ev.currentTarget);
+  if (alt()) { alt().click(x, y); return; }
   if (Math.abs(x - XIAOAN.x) < 50 && y > XIAOAN.y - 100 && y < XIAOAN.y + 10) { worldGo("xiaoan"); return; }
   for (const k of Object.keys(LAYOUT)) {
     const s = stallRect(k);
@@ -328,14 +341,15 @@ function worldVoice() {
   if (G.mode === "sim") return;
   const box = document.getElementById("world");
   if (prev && box && box.scrollIntoView && !document.fullscreenElement) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  if (G.screen === "plan") { if (!prev) speakKey("xiaoan_intro"); return; }
+  if (alt()) { alt().voice(prev); return; }
+  if (G.screen === "plan") { if (!prev) speak(lvDef().intro); return; }
   if (G.screen === "market") { speakKey("xiaoan_back"); return; }
   if (G.screen === "diary") { speakKey("xiaoan_thanks"); return; }
   if (G.screen !== "question" || !q) return;
   const def = q.def;
   if (q.attempts === 0 && !q.done) { if (def.kind === "find" || def.kind === "pay") speak(def.audio); return; }
   if (!q.feedback) return;
-  if (q.feedback.ok) speakKey(def.kind === "find" ? "vendor_welcome" : def.kind === "order" ? `order${def.order}_ok` : "vendor_thanks");
+  if (q.feedback.ok) { if (def.kind === "order") speak(def.okLine); else speakKey(def.kind === "find" ? "vendor_welcome" : "vendor_thanks"); }
   else if (!q.done) speakKey(def.kind === "find" ? "vendor_wrong_stall" : def.kind === "order" ? "vendor_again" : (q.feedback.react || "").includes("還差") ? "vendor_short" : "vendor_nochange");
 }
 
@@ -348,12 +362,13 @@ function hintsHTML(q) {
   return hints + hintAskHTML(q);
 }
 function helpButtons(q) {
-  return `<button class="btn tiny ${q.uncertain ? "on" : ""}" data-act="uncertain">❓ Not sure</button>
+  return `${canTogglePinyin() ? `<button class="btn tiny" data-act="pinyin">🔤 Turn pinyin ${G.lv.pinyinNow ? "off" : "on"}</button>` : ""}${lvDef().askPeer && !alt() ? '<button class="btn tiny" data-act="ask-xiaoan">💬 Ask Xiao An</button>' : ""}<button class="btn tiny ${q.uncertain ? "on" : ""}" data-act="uncertain">❓ Not sure</button>
     <button class="btn tiny" data-act="hint">💡 Hint${G.hintLock ? " 🔒" : ""}</button>
     <button class="btn tiny ghost" data-act="giveup">😮‍💨 Give up</button>`;
 }
 
 function hudHTML() {
+  if (alt()) return alt().hud();
   const w = W(), L = lvDef(), q = G.q;
   const cur = q ? q.def.task : null;
   // 購物清單：Order 1: 珍珠奶茶（一開始就列出要買的東西；找到攤位後補上數量）
@@ -397,7 +412,7 @@ function hudHTML() {
   }
 
   return `<div class="hud-tl"><span class="badge">${esc(lvName(L))}</span>
-      <button class="btn tiny ${toolOn ? "on" : ""} ${toolGlow("measure") ? "glow" : ""}" data-act="tool" data-t="measure"><img src="assets/ui_book.png" alt="">Measure Words</button></div>
+      <button class="btn tiny ${toolOn ? "on" : ""} ${toolGlow("measure") ? "glow" : ""}" data-act="tool" data-t="measure"><img src="assets/ui_book.png" alt="">Measure Words</button>${lvDef().pinyin === false ? `<span class="badge">${G.lv.pinyinNow ? "Pinyin on" : "No pinyin"}</span>` : ""}</div>
     <div class="hud-money"><span>💰 ${moneyLeft()} NT$</span><span class="bag"><img src="assets/ui_bag.png" alt="">${bag || "<small>Bag is empty</small>"}</span>
       <button class="btn tiny fs" data-act="fullscreen" title="Full screen">${document.fullscreenElement ? "⤢ Exit full screen" : "⛶ Full screen"}</button></div>
     <div class="hud-list"><b><img src="assets/ui_list.png" alt="">Shopping List</b><ul>${rows}</ul></div>
@@ -408,10 +423,10 @@ function hudHTML() {
 function stageHTML() {
   const modal = modalHTML();
   // 圖鑑只在買東西時（走動、點餐、付錢）顯示，計畫卡／日記／結算時不擋畫面
-  const tool = G.toolsOpen && G.toolsOpen.has("measure") && ["question", "market"].includes(G.screen)
+  const tool = alt() ? alt().toolHTML() : G.toolsOpen && G.toolsOpen.has("measure") && ["question", "market"].includes(G.screen)
     ? `<div class="wtool">${toolPanel("measure")}<div class="row"><button class="btn tiny" data-act="tool" data-t="measure">Close book</button></div></div>` : "";
   const cards = G.cards.length && G.screen === "question" ? `<div class="wcards">${G.cards.map(cardHTML).join("")}</div>` : "";
-  return `<div class="stage ${modal ? "has-modal" : ""}">${tool}${modal}${cards}</div>`;
+  return `<div class="stage ${modal ? "has-modal" : ""} ${alt() ? "mrt in-" + alt().sceneKey() : ""}">${tool}${modal}${cards}</div>`;
 }
 
 function modalHTML() {
@@ -419,8 +434,20 @@ function modalHTML() {
   if (s === "plan") return `<div class="modal">${planHTML()}</div>`;
   if (s === "diary") return `<div class="modal">${diaryHTML()}</div>`;
   if (s === "levelEnd") return `<div class="modal">${levelEndHTML()}</div>`;
+  if (alt()) return alt().modal();
   if (s === "question" && q && (q.def.kind !== "find" || q.done)) return `<div class="modal">${dialogHTML()}</div>`;
   return "";
+}
+
+// 詞語卡排句子（第一關點餐、第二關問路共用）；詞語卡只有這一題答錯後才附拼音
+function orderBodyHTML(q, extraBtn) {
+  const py = !!q.pinyinOn;
+  const placed = q.picked.map((i, k) => `<button class="tok placed" data-act="untok" data-k="${k}" ${q.done || (q.lockFirst && k === 0) ? "disabled" : ""}>${pyWord(q.tokens[i], py)}</button>`).join("");
+  const pool = q.tokens.map((t, i) => (q.picked.includes(i) ? "" : `<button class="tok" data-act="tok" data-i="${i}" ${q.done ? "disabled" : ""}>${pyWord(t, py)}</button>`)).join("");
+  return `<div class="sentence">${placed || '<span class="muted">Tap the word cards to build what you want to say</span>'}</div>
+      ${q.done ? "" : `<div class="pool">${pool}</div>
+      ${py || lvDef().pinyin === false ? "" : '<p class="muted tipline">Pinyin on the word cards appears if you make a mistake.</p>'}
+      <div class="row"><button class="btn ghost tiny" data-act="reset-order">Reset</button>${extraBtn}</div>`}`;
 }
 
 // 和老闆說話的對話框（點餐、付錢、找到攤位）
@@ -430,17 +457,10 @@ function dialogHTML() {
   const s = STALL[def.kind === "find" ? def.answer[0] : W().stall];
   const bad = q.feedback && !q.feedback.ok;
   const say = bad && q.feedback.react ? q.feedback.react : q.feedback && q.feedback.ok ? q.feedback.msg : G.npcSay;
-  const chipPy = !!q.pinyinOn;
 
   let body = "";
   if (def.kind === "order") {
-    const placed = q.picked.map((i, k) => `<button class="tok placed" data-act="untok" data-k="${k}" ${q.done || (q.lockFirst && k === 0) ? "disabled" : ""}>${pyWord(q.tokens[i], chipPy)}</button>`).join("");
-    const pool = q.tokens.map((t, i) => (q.picked.includes(i) ? "" : `<button class="tok" data-act="tok" data-i="${i}" ${q.done ? "disabled" : ""}>${pyWord(t, chipPy)}</button>`)).join("");
-    body = `<p class="prompt">${pyText(def.prompt)}</p>
-      <div class="sentence">${placed || '<span class="muted">Tap the word cards to build what you want to say</span>'}</div>
-      ${q.done ? "" : `<div class="pool">${pool}</div>
-      ${chipPy ? "" : '<p class="muted tipline">Pinyin on the word cards appears if you make a mistake.</p>'}
-      <div class="row"><button class="btn ghost tiny" data-act="reset-order">Reset</button><button class="btn ghost tiny ${q.checked ? "on" : ""}" data-act="check">🔊 Listen to Xiao An again${q.checked ? " ✓" : ""}</button></div>`}`;
+    body = `<p class="prompt">${pyText(def.prompt)}</p>${orderBodyHTML(q, `<button class="btn ghost tiny ${q.checked ? "on" : ""}" data-act="check">🔊 Listen to Xiao An again${q.checked ? " ✓" : ""}</button>`)}`;
   } else if (def.kind === "pay") {
     const sum = q.paid.reduce((a, b) => a + b, 0);
     const coins = COIN_SETS[G.dda] || COINS;
@@ -465,7 +485,7 @@ function dialogHTML() {
       <div class="steps-row">${stepsChips(def, q)}</div>
       <b class="who">${pyText(s.shop + "老闆")} <small>(${esc(s.shopEn)} owner)</small></b>
       <p class="say ${bad ? "bad" : ""}">${pyText(say)}</p>
-      ${body}${hintsHTML(q)}${fb}${remind}
+      ${body}${q.planTip && !q.done ? `<div class="hint">🧭 ${pyText(procDemo(def))}</div>` : ""}${hintsHTML(q)}${fb}${remind}
       ${controls}
     </div>
   </div>`;

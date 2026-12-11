@@ -1,17 +1,11 @@
-// 華語城市大冒險：關卡與題目資料
-// type: choice（選擇）/ order（句子排序）
-// options[].err：錯誤類型 concept（概念）/ relation（關係型：轉乘、預算）/ careless（粗心、計算）
-// concept：知識點標籤（認知鷹架用來判斷「同一概念重複錯誤」）
-// tool：此題可搭配的表徵工具 measure / map / budget / blocks
-// discussable：可由室友小安一起討論（同儕鷹架）
+// 華語城市大冒險：關卡與題目資料（三關都在夜市）
+// 第一關 入門：訂單 1、2 只開兩間店，訂單 3 全部營業
+// 第二關 挑戰：新的食物，全部營業，可以找小安討論
+// 第三關 進階：全部沒有拼音，保留量詞圖鑑、提示和語音
+// 原本的捷運、生日派對、診所關卡備份在專案的「備用關卡」資料夾
+// err：錯誤類型 concept（概念）/ careless（粗心、計算）；concept：知識點標籤（認知鷹架用來判斷「同一概念重複錯誤」）
 
-const MEASURE_EXPLAIN = {
-  text: "量詞看東西的「樣子」或「裝在什麼裡面」：飲料裝在杯子裡用「杯」；細細長長的用「根」；一顆一顆的用「個」；湯麵、飯用「碗」；一片一片的用「塊」；串在竹籤上的用「串」；裝在盤子裡的用「盤」。",
-  pos: "✅ 兩杯珍珠奶茶　✅ 一根烤玉米　✅ 三個包子",
-  neg: "❌ 兩碗珍珠奶茶（「碗」用在湯麵、飯，不是飲料）",
-};
-
-// 第一關夜市的攤位（圖片放在 assets/，檔名 stall_<key>.png、food_<key>.png）
+// 夜市的攤位（圖片放在 assets/，檔名 stall_<key>.png、food_<key>.png）
 // shop：招牌上寫的是「店的種類」，不是商品名稱 → 玩家要想「這個東西在哪一種店買」
 // 玩家是外籍生：介面、提示用英文（en）；對話、招牌、詞語卡是中文（附拼音）
 const STALLS = [
@@ -24,21 +18,27 @@ const STALLS = [
   { key: "bun", name: "包子", en: "steamed bun", shop: "豆漿店", shopEn: "soy milk shop", measure: "個", price: 20, vendor: 2, call: "包子！熱熱的包子！" },
 ];
 const STALL = Object.fromEntries(STALLS.map((s) => [s.key, s]));
-const MEASURE_SHAPE = { 杯: "裝在杯子裡的飲料", 碗: "裝在碗裡的湯麵、飯", 個: "一顆一顆的東西", 根: "細細長長的東西", 塊: "一片一片的東西", 串: "串在竹籤上的東西", 盤: "裝在盤子裡的東西" };
 const MEASURE_EN = { 杯: "a drink in a cup", 碗: "soup, noodles or rice in a bowl", 個: "a general measure word (round things, buns)", 根: "something long and thin", 塊: "a flat piece", 串: "things on a stick", 盤: "food on a plate" };
 // 量詞圖鑑：不放通用量詞「個」
 const MEASURE_BOOK = ["杯", "碗", "根", "塊", "串", "盤"];
 const NUM_ZH = { 1: "一", 2: "兩", 3: "三", 4: "四" };
 
 // 一筆訂單 = 找攤位（聽力＋店的種類）＋點餐（量詞）＋付錢（算錢）三個步驟
-function marketOrder(n, o) {
+// o.open：有營業的店（沒寫＝全部營業）
+const GUIDE = {
+  find: { say: "你覺得這是哪一種東西？", opts: [["飲料", "A drink"], ["熱的食物", "Hot food"], ["甜的東西", "Something sweet"], ["不確定", "I'm not sure"]] },
+  order: { say: "你覺得它是什麼樣子？", opts: [["裝在杯子、碗、盤子裡", "In a cup, bowl or plate"], ["長長的", "Long and thin"], ["一片或一串", "A flat piece, or on a stick"], ["不確定", "I'm not sure"]] },
+  pay: { say: "你覺得要先算什麼？", opts: [["一個多少錢", "The price for one"], ["要買幾個", "How many to buy"], ["不確定", "I'm not sure"]] },
+};
+function marketOrder(lv, n, o) {
   const s = STALL[o.stall], task = "訂單" + "一二三"[n - 1];
   const num = NUM_ZH[o.qty], total = s.price * o.qty;
   const others = STALLS.filter((x) => x.key !== o.stall);
   const wrongShop = STALL[o.wrongShop];
   const isMeasureErr = (v) => o.wrongMeasures.some((x) => String(v).includes(x));
+  const base = { task, taskEn: `Order ${n}`, open: o.open || null, discussable: lv === 2 };
   return [
-    { id: `L1-${n}-1`, task, taskEn: `Order ${n}`, step: 0, kind: "find", type: "choice", concept: "詞彙-食物",
+    { ...base, id: `L${lv}-${n}-1`, guide: GUIDE.find, step: 0, kind: "find", type: "choice", concept: "詞彙-食物",
       npcLine: "",
       audio: o.voice,
       prompt: `Xiao An wants ${s.name}. Which shop sells it? Walk there and press Space (or click the shop).`,
@@ -50,14 +50,14 @@ function marketOrder(n, o) {
       react: (v) => `老闆：「我們是${STALL[v].shop}，沒有賣${s.name}喔！」`,
       peer: `I think about what ${s.name} is first. Is it a drink, a snack, or something people eat for breakfast? Then I look for that kind of shop.`,
       tool: "measure" },
-    { id: `L1-${n}-2`, task, taskEn: `Order ${n}`, step: 1, kind: "order", type: "order", concept: "量詞",
+    { ...base, id: `L${lv}-${n}-2`, guide: GUIDE.order, step: 1, kind: "order", type: "order", concept: "量詞",
       npcLine: "老闆：「歡迎光臨！要什麼呢？」",
       audio: o.voice,
       prompt: `Tell the vendor your order. Xiao An wants: ${s.name} ×${o.qty}`,
       keywords: [s.name],
       tokens: ["我要", num, s.measure, s.name], measure: s.measure, order: n,
       distractors: o.wrongMeasures, isMeasureErr,
-      answer: `我要${num}${s.measure}${s.name}`,
+      answer: `我要${num}${s.measure}${s.name}`, okLine: `好的，${num}${s.measure}${s.name}，馬上來！`,
       hints: ["Pattern: 我要 + number + measure word + thing.", `${s.name} is ${MEASURE_EN[s.measure]}.`, `Answer: 我要${num}${s.measure}${s.name}.`],
       explain: { text: `In Chinese you put a measure word between the number and the thing. ${s.name} is ${MEASURE_EN[s.measure]}, so we use ${s.measure}.`,
         pos: `✅ ${num}${s.measure}${s.name}`, neg: `❌ ${num}${o.wrongMeasures[0]}${s.name} (${o.wrongMeasures[0]} is for ${MEASURE_EN[o.wrongMeasures[0]]})` },
@@ -68,7 +68,7 @@ function marketOrder(n, o) {
       },
       peer: "I think about the shape: is it a drink in a cup, something long and thin, or something in a bowl? That tells me the measure word.",
       tool: "measure" },
-    { id: `L1-${n}-3`, task, taskEn: `Order ${n}`, step: 2, kind: "pay", type: "pay", concept: "數字-價格",
+    { ...base, id: `L${lv}-${n}-3`, guide: GUIDE.pay, step: 2, kind: "pay", type: "pay", concept: "數字-價格",
       npcLine: `老闆：「${o.priceLine}」`,
       audio: o.priceLine,
       prompt: o.qty > 1
@@ -89,8 +89,8 @@ function shuffleFixed(arr, k) { return arr.map((x, i) => [((i + 3) * (k + 5) * 7
 const LEVELS = [
   {
     id: 1,
-    name: "第一關：夜市點餐",
-    short: "夜市點餐",
+    name: "第一關：夜市入門",
+    short: "夜市入門",
     world: true,
     regulation: "外在調節",
     regulationNote: "小安和老闆會主動提醒你：先聽清楚，送出前再檢查一次。",
@@ -104,324 +104,123 @@ const LEVELS = [
       { v: "keyword", t: "先聽關鍵字（東西的名字、數字）" },
       { v: "eliminate", t: "刪去法（先排除不可能的攤位、說法）" },
       { v: "cards", t: "先看量詞圖鑑再點餐" },
+      { v: "plan", t: "一步一步來（先聽一個多少錢，再算總共）" },
     ],
     predicts: ["聽不懂食物的名字", "量詞（杯／根／個…）", "數字和價錢", "應該都不難"],
     steps: ["聽懂要買什麼、找到攤位", "用對量詞點餐", "付剛好的錢"],
     // 玩家看到的英文（紀錄仍用上面的中文，方便分析）
     en: {
-      name: "Level 1: Night Market", short: "Night Market",
+      name: "Level 1: Night Market", short: "1 Night Market",
       passRule: "Buy all 3 orders, bring them back to Xiao An, and get at least 80% of your answers right.",
       goals: ["Get all 3 orders right", "Use every measure word correctly", "Finish at least 2 orders without hints"],
-      strategies: { keyword: "Listen for key words first (the food name, numbers)", eliminate: "Cross things out (shops or sentences that can't be right)", cards: "Look at the Measure Word Book before ordering" },
+      strategies: { keyword: "Listen for key words first (the food name, numbers)", eliminate: "Cross things out (shops or sentences that can't be right)", cards: "Look at the Measure Word Book before ordering", plan: "Go step by step (price for one, then the total)" },
       predicts: ["Understanding the food names", "Measure words (杯 / 根 / 個…)", "Numbers and prices", "It should be easy"],
       steps: ["Find the right shop", "Order with the right measure word", "Pay the exact amount"],
     },
     tools: ["measure"],
     questions: [
-      ...marketOrder(1, { stall: "tea", qty: 2, voice: "幫我買兩杯珍珠奶茶。", wrongMeasures: ["碗", "個", "根"], wrongShop: "noodle",
+      ...marketOrder(1, 1, { open: ["tea", "noodle"], stall: "tea", qty: 2, voice: "幫我買兩杯珍珠奶茶。", wrongMeasures: ["碗", "個", "根"], wrongShop: "noodle",
         findHints: ["珍珠奶茶 is a drink (bubble tea).", "Drinks are sold at a 飲料店 (drink shop).", "Go to the 飲料店."],
         priceLine: "一杯五十塊。", payHints: ["One 杯 costs 五十 (50). You need two.", "50 + 50 = ?", "Pay 100 NT$."],
         payExplain: "五十 = 50. Total = price for one × how many.", payNeg: "❌ 50 NT$ (that is the price for only one cup)", confuse: [15, 500] }),
-      ...marketOrder(2, { stall: "corn", qty: 1, voice: "我想吃烤玉米，買一根就好。", wrongMeasures: ["杯", "塊", "個"], wrongShop: "chicken",
+      ...marketOrder(1, 2, { open: ["corn", "chicken"], stall: "corn", qty: 1, voice: "我想吃烤玉米，買一根就好。", wrongMeasures: ["杯", "塊", "個"], wrongShop: "chicken",
         findHints: ["烤玉米 = grilled corn.", "Look for a sign with 玉米 (corn) in it.", "Go to the 玉米店."],
         priceLine: "烤玉米一根六十。", payHints: ["Listen carefully: is it 六十 or 十六?", "六十 = 6 × 10 = 60.", "Pay 60 NT$."],
         payExplain: "六十 = 60, but 十六 = 16. The order of the numbers is different.", payNeg: "❌ 16 NT$ (heard 六十 as 十六)", confuse: [16, 600] }),
-      ...marketOrder(3, { stall: "bun", qty: 3, voice: "包子幫我買三個。", wrongMeasures: ["杯", "碗", "根"], wrongShop: "tanghulu",
+      ...marketOrder(1, 3, { stall: "bun", qty: 3, voice: "包子幫我買三個。", wrongMeasures: ["杯", "碗", "根"], wrongShop: "tanghulu",
         findHints: ["包子 = steamed bun.", "In Taiwan, a 豆漿店 (soy milk shop) sells breakfast: 豆漿 (soy milk) and 包子.", "Go to the 豆漿店."],
         priceLine: "一個二十塊。", payHints: ["One 個 costs 二十 (20). You need three.", "20 + 20 + 20 = ?", "Pay 60 NT$."],
         payExplain: "二十 = 20. Total = price for one × how many.", payNeg: "❌ 20 NT$ (you paid for only one bun)", confuse: [23, 200, 600] }),
     ],
   },
-
   {
     id: 2,
-    name: "第二關：捷運問路",
-    short: "捷運問路",
-    en: { name: "Level 2: Taking the MRT", short: "MRT" },
+    name: "第二關：夜市挑戰",
+    short: "夜市挑戰",
+    world: true,
+    askPeer: true,    // 可以隨時按「Ask Xiao An」討論（共同調節）
+    supportCap: 3,    // 進入這一關時，各鷹架最多「部分支持」
+    readyGate: true,  // 結束時建議要不要挑戰沒有拼音的第三關
     regulation: "共同調節",
-    regulationNote: "室友小安陪你一起出門，你們可以一起討論路線。",
+    regulationNote: "小安可以和你一起討論，先問你的想法，再說自己的想法。",
     npc: { name: "室友小安", icon: "🧑‍🎓" },
-    intro: "週末要和朋友去動物園和博物館！從中央車站出發，先問路，再看路線圖。",
+    intro: "今天夜市的店都開了！有問題可以找我一起想！",
     idleSeconds: 45,
-    passRule: { accuracy: 0.75, text: "走錯路線不超過 2 次即抵達，句子排序正確率 ≥ 75%" },
-    goals: ["兩個地點都順利抵達", "不走錯路線", "自己完成轉乘判斷"],
-    strategies: [
-      { v: "keyword", t: "先找關鍵字（站名、方位詞）" },
-      { v: "eliminate", t: "刪去法（先刪掉不可能的路線）" },
-      { v: "map", t: "先看路線圖，從目的地倒推" },
-    ],
-    predicts: ["句子順序", "看不懂路線圖", "轉乘站", "方位詞（左右、對面）"],
-    steps: ["問路", "選路線", "轉乘", "出站"],
-    tools: ["map"],
+    wallet: 400,
+    passRule: { accuracy: 0.8, text: "買齊 3 筆新訂單、回到小安身邊，整體正確率 ≥ 80%" },
+    goals: ["3 筆訂單全部買對", "量詞都說對", "不用提示完成至少 2 筆訂單"],
+    strategies: null, predicts: null, steps: null,
+    en: {
+      name: "Level 2: Busy Night Market", short: "2 Busy Market",
+      passRule: "Buy all 3 new orders, bring them back to Xiao An, and get at least 80% of your answers right.",
+      note: "New food today, and all the shops are open. Stuck? Press \"Ask Xiao An\" and think together.",
+      goals: ["Get all 3 orders right", "Use every measure word correctly", "Finish at least 2 orders without hints"],
+    },
+    tools: ["measure"],
     questions: [
-      { id: "L2-1-1", task: "去動物園", step: 0, type: "order", concept: "問路句型",
-        npcLine: "小安：「我們先問路吧！你會怎麼說？」",
-        prompt: "你要去動物園。請把問路的句子排好。",
-        tokens: ["請問", "動物園", "怎麼", "走"], distractor: "嗎",
-        answer: "請問動物園怎麼走",
-        hints: ["問路的句子用「請問」開頭。", "句型：請問＋地點＋怎麼走？", "答案：請問動物園怎麼走？"],
-        explain: { text: "問路句型：請問＋地點＋怎麼走？", pos: "✅ 請問動物園怎麼走？", neg: "❌ 動物園請問走怎麼？" },
-        tool: "blocks" },
-      { id: "L2-1-2", task: "去動物園", step: 1, type: "choice", concept: "路線", discussable: true,
-        npcLine: "路人：「動物園在綠線上喔！」",
-        prompt: "看路線圖：從中央車站到動物園站，要先坐哪一條線？",
-        keywords: ["中央車站", "動物園站"],
-        options: [
-          { v: "red", t: "🔴 紅線" },
-          { v: "blue", t: "🔵 藍線", err: "relation" },
-          { v: "green", t: "🟢 綠線", err: "relation" },
-          { v: "brown", t: "🟤 棕線", err: "relation" },
-        ],
-        answer: ["red"],
-        hints: ["動物園站在綠線上，但中央車站沒有綠線。", "要先坐到一個「有綠線」的站。", "先坐紅線到公園站，再換綠線。"],
-        explain: { text: "如果出發站沒有目的地那條線，要先坐到兩條線交會的「轉乘站」。", pos: "✅ 紅線 → 公園站 → 換綠線", neg: "❌ 直接坐綠線（中央車站沒有綠線）" },
-        peer: "我會先在地圖上找到動物園站，再往回看：綠線和哪一條線在同一站交會？",
-        tool: "map" },
-      { id: "L2-1-3", task: "去動物園", step: 2, type: "choice", concept: "路線", discussable: true,
-        prompt: "坐紅線以後，要在哪一站換綠線？",
-        keywords: ["換綠線"],
-        options: [
-          { v: "park", t: "公園站" },
-          { v: "univ", t: "大學站", err: "relation" },
-          { v: "city", t: "市政府站", err: "relation" },
-          { v: "market", t: "夜市站", err: "relation" },
-        ],
-        answer: ["park"],
-        hints: ["找紅線和綠線「交會」的那一站。", "那一站同時有紅色和綠色。", "答案是公園站。"],
-        explain: { text: "轉乘站 = 兩條線都會停的站。", pos: "✅ 公園站（紅線＋綠線）", neg: "❌ 大學站只有紅線" },
-        peer: "我會找地圖上同時有紅色和綠色的那個站。",
-        tool: "map" },
-      { id: "L2-1-4", task: "去動物園", step: 3, type: "choice", concept: "方位詞",
-        npcLine: "到站了！站務員告訴你怎麼走。",
-        audio: "出站以後往左走，動物園就在便利商店的對面。",
-        prompt: "聽站務員說明：動物園在哪裡？",
-        keywords: ["對面"],
-        options: [
-          { v: "opp", t: "便利商店的對面" },
-          { v: "right", t: "便利商店的右邊", err: "concept" },
-          { v: "behind", t: "便利商店的後面", err: "concept" },
-          { v: "front", t: "便利商店的前面", err: "concept" },
-        ],
-        answer: ["opp"],
-        hints: ["注意最後的方位詞。", "「對面」是在路的另一邊。", "答案是「便利商店的對面」。"],
-        explain: { text: "方位詞：左邊、右邊、前面、後面、對面（路的另一邊）、旁邊。", pos: "✅ 在便利商店的對面 = across from the store", neg: "❌ 對面 ≠ 右邊" } },
-
-      { id: "L2-2-1", task: "去博物館", step: 0, type: "order", concept: "問路句型",
-        npcLine: "小安：「下午去博物館！這次換你問路。」",
-        prompt: "你要去博物館。請把問路的句子排好。",
-        tokens: ["請問", "博物館", "在", "哪裡"], distractor: "走",
-        answer: "請問博物館在哪裡",
-        hints: ["一樣用「請問」開頭。", "句型：請問＋地點＋在哪裡？", "答案：請問博物館在哪裡？"],
-        explain: { text: "問地點的句型：請問＋地點＋在哪裡？", pos: "✅ 請問博物館在哪裡？", neg: "❌ 請問在哪裡博物館？" },
-        tool: "blocks" },
-      { id: "L2-2-2", task: "去博物館", step: 1, type: "choice", concept: "路線", discussable: true,
-        prompt: "看路線圖：從中央車站到博物館站，要坐哪一條線？",
-        keywords: ["博物館站"],
-        options: [
-          { v: "blue", t: "🔵 藍線" },
-          { v: "red", t: "🔴 紅線", err: "relation" },
-          { v: "green", t: "🟢 綠線", err: "relation" },
-          { v: "brown", t: "🟤 棕線", err: "relation" },
-        ],
-        answer: ["blue"],
-        hints: ["在地圖上找博物館站是什麼顏色。", "博物館站在藍線上，中央車站也有藍線。", "答案是藍線。"],
-        explain: { text: "如果出發站和目的地在同一條線上，就不用換車。", pos: "✅ 中央車站 → 藍線 → 博物館站", neg: "❌ 紅線不會到博物館站" },
-        peer: "我會先看博物館站是什麼顏色，再看中央車站有沒有那個顏色。",
-        tool: "map" },
-      { id: "L2-2-3", task: "去博物館", step: 2, type: "choice", concept: "路線", discussable: true,
-        prompt: "坐藍線去博物館，要換車嗎？",
-        keywords: ["換車"],
-        options: [
-          { v: "no", t: "不用換車" },
-          { v: "park", t: "要在公園站換綠線", err: "relation" },
-          { v: "univ", t: "要在大學站換車", err: "relation" },
-          { v: "city", t: "要在市政府站換紅線", err: "relation" },
-        ],
-        answer: ["no"],
-        hints: ["中央車站和博物館站都在藍線上嗎？", "同一條線上就可以直接到。", "答案是不用換車。"],
-        explain: { text: "同一條線上的兩站之間不用轉乘。", pos: "✅ 藍線直達", neg: "❌ 在公園站換車（公園站沒有藍線）" },
-        peer: "我會用手指沿著藍線走一次，看會不會經過博物館站。",
-        tool: "map" },
-      { id: "L2-2-4", task: "去博物館", step: 3, type: "choice", concept: "方位詞",
-        audio: "出站以後往右走，博物館在銀行的旁邊。",
-        prompt: "聽站務員說明：博物館在哪裡？",
-        keywords: ["旁邊"],
-        options: [
-          { v: "side", t: "銀行的旁邊" },
-          { v: "opp", t: "銀行的對面", err: "concept" },
-          { v: "in", t: "銀行的裡面", err: "concept" },
-          { v: "left", t: "銀行的左邊", err: "concept" },
-        ],
-        answer: ["side"],
-        hints: ["注意最後的方位詞。", "「旁邊」是在隔壁、很近的地方。", "答案是「銀行的旁邊」。"],
-        explain: { text: "「旁邊」= next to；「對面」= across from。", pos: "✅ 在銀行的旁邊", neg: "❌ 旁邊 ≠ 對面" } },
+      ...marketOrder(2, 1, { stall: "chicken", qty: 2, voice: "我好餓！幫我買兩塊雞排。", wrongMeasures: ["碗", "杯", "根"], wrongShop: "noodle",
+        findHints: ["雞排 = fried chicken cutlet.", "炸 means deep-fried. Look for a shop sign that starts with 炸.", "Go to the 炸物店."],
+        priceLine: "一塊雞排八十元。", payHints: ["One 塊 costs 八十 (80). You need two.", "80 + 80 = ?", "Pay 160 NT$."],
+        payExplain: "八十 = 80. Total = price for one × how many.", payNeg: "❌ 80 NT$ (that is the price for only one)", confuse: [18, 800] }),
+      ...marketOrder(2, 2, { stall: "noodle", qty: 1, voice: "天氣好冷，我想吃一碗牛肉麵。", wrongMeasures: ["杯", "根", "串"], wrongShop: "tofu",
+        findHints: ["牛肉麵 = beef noodle soup.", "Look for a sign with 麵 (noodles) in it.", "Go to the 麵店."],
+        priceLine: "一碗一百二十元。", payHints: ["Listen for 百 (hundred) first, then the tens.", "一百二十 = 100 + 20.", "Pay 120 NT$."],
+        payExplain: "一百 = 100, 二十 = 20. 一百二十 = 120.", payNeg: "❌ 102 NT$ (heard 二十 as 二)", confuse: [102, 20, 100] }),
+      ...marketOrder(2, 3, { stall: "tanghulu", qty: 3, voice: "我還想吃甜的，買三串糖葫蘆吧！", wrongMeasures: ["塊", "碗", "杯"], wrongShop: "tea",
+        findHints: ["糖葫蘆 = candied fruit on a stick.", "It is sweet. 甜 means sweet, and 甜點 means dessert.", "Go to the 甜點店."],
+        priceLine: "一串三十元。", payHints: ["One 串 costs 三十 (30). You need three.", "30 + 30 + 30 = ?", "Pay 90 NT$."],
+        payExplain: "三十 = 30. Total = price for one × how many.", payNeg: "❌ 30 NT$ (you paid for only one)", confuse: [13, 33, 300] }),
     ],
   },
 
   {
     id: 3,
-    name: "第三關：籌備生日派對",
-    short: "生日派對",
-    en: { name: "Level 3: Birthday Party", short: "Party" },
+    name: "第三關：夜市進階（沒有拼音）",
+    short: "夜市進階",
+    world: true,
+    pinyin: false,    // 對話、招牌、詞語卡、圖鑑都沒有拼音；玩家可以自己選擇打開
+    supportCap: 2,
     regulation: "自我調節",
-    regulationNote: "這一關沒有人主動提醒你。自己決定順序、自己檢查預算。工具收在工具箱裡，需要時再打開。",
-    npc: { name: "朋友小美", icon: "👧" },
-    intro: "下週是好朋友的生日！你有 500 元預算，要買蛋糕和飲料、約時間，再傳訊息邀請大家。順序由你決定。",
+    regulationNote: "沒有拼音，提醒也變少。自己決定什麼時候檢查、什麼時候打開量詞圖鑑。",
+    npc: { name: "室友小安", icon: "🧑‍🎓" },
+    intro: "這次沒有拼音，你自己試試看！",
     idleSeconds: 45,
-    hintCost: 10,
-    budget: 500,
-    passRule: { accuracy: 0.8, text: "預算不超支、所有子任務完成、邀請訊息正確率 ≥ 80%，提示量低於第一關" },
-    goals: ["不超過預算", "所有任務都完成", "邀請訊息不用提示就寫對"],
-    strategies: [
-      { v: "keyword", t: "先找關鍵字（價錢、時間）" },
-      { v: "eliminate", t: "刪去法（先刪掉超過預算或沒空的時間）" },
-      { v: "plan", t: "先排好任務順序，再一個一個完成" },
-    ],
-    predicts: ["預算算錯", "約不到大家都有空的時間", "句子順序", "不知道先做哪個"],
-    steps: ["買蛋糕", "買飲料", "約時間", "寫邀請"],
-    tools: ["budget", "blocks", "measure"],
-    subtasks: [
-      { key: "cake", name: "🎂 買蛋糕", qids: ["L3-cake"] },
-      { key: "drink", name: "🧋 買飲料", qids: ["L3-drink-1", "L3-drink-2"] },
-      { key: "time", name: "📅 約時間", qids: ["L3-time"] },
-      { key: "invite", name: "✉️ 寫邀請", qids: ["L3-invite-1", "L3-invite-2"] },
-    ],
+    wallet: 600,
+    passRule: { accuracy: 0.8, text: "在沒有拼音的情況下買齊 3 筆訂單，整體正確率 ≥ 80%" },
+    goals: ["3 筆訂單全部買對", "不打開拼音完成", "自己檢查後再送出"],
+    strategies: null, predicts: null, steps: null,
+    en: {
+      name: "Level 3: No Pinyin", short: "3 No Pinyin",
+      passRule: "Buy all 3 orders without pinyin, and get at least 80% of your answers right.",
+      note: "There is no pinyin in this level. You can still listen, use hints, and open the Measure Word Book.",
+      goals: ["Get all 3 orders right", "Finish without turning pinyin on", "Check by myself before I answer"],
+    },
+    tools: ["measure"],
     questions: [
-      { id: "L3-cake", task: "買蛋糕", step: 0, type: "choice", concept: "預算",
-        prompt: "預算一共 500 元，等一下還要買 6 杯紅茶（大約 150 元）。你要買哪一個蛋糕？",
-        keywords: ["500", "150"],
-        options: [
-          { v: "straw", t: "🍓 草莓蛋糕　320 元", price: 320 },
-          { v: "choco", t: "🍫 巧克力蛋糕　280 元", price: 280 },
-          { v: "fruit", t: "🍰 水果蛋糕　450 元", price: 450, err: "relation" },
-          { v: "big", t: "🎂 特大蛋糕　520 元", price: 520, err: "relation" },
-        ],
-        answer: ["straw", "choco"],
-        hints: ["先算一算：買完紅茶後，還剩多少錢可以買蛋糕？", "500 − 150 = 350，蛋糕不能超過 350 元。", "草莓蛋糕或巧克力蛋糕都可以。"],
-        explain: { text: "預算規劃：先扣掉一定要買的東西，再看剩下的錢。", pos: "✅ 500 − 150 = 350，買 320 元的蛋糕", neg: "❌ 450 + 150 = 600，超過預算" },
-        tool: "budget" },
-      { id: "L3-drink-1", task: "買飲料", step: 1, type: "choice", concept: "量詞",
-        prompt: "派對有 6 個人，每個人一＿＿紅茶。空格要填哪個量詞？",
-        keywords: ["紅茶"],
-        options: [
-          { v: "杯", t: "杯" },
-          { v: "碗", t: "碗", err: "concept" },
-          { v: "個", t: "個", err: "concept" },
-          { v: "張", t: "張", err: "concept" },
-        ],
-        answer: ["杯"],
-        hints: ["紅茶是飲料。", "想想第一關的珍珠奶茶。", "答案是「杯」。"],
-        explain: MEASURE_EXPLAIN, tool: "measure" },
-      { id: "L3-drink-2", task: "買飲料", step: 1, type: "choice", concept: "數字-價格",
-        prompt: "紅茶一杯 25 元，6 杯一共多少錢？",
-        keywords: ["25", "6 杯"],
-        options: [
-          { v: "150", t: "150 元", price: 150 },
-          { v: "125", t: "125 元", err: "careless" },
-          { v: "175", t: "175 元", err: "careless" },
-          { v: "31", t: "31 元", err: "careless" },
-        ],
-        answer: ["150"],
-        hints: ["價錢 = 單價 × 數量。", "25 × 6 = ?", "答案是 150 元。"],
-        explain: { text: "價錢 = 單價 × 數量。", pos: "✅ 25 × 6 = 150", neg: "❌ 25 + 6 = 31" },
-        tool: "budget" },
-      { id: "L3-time", task: "約時間", step: 2, type: "choice", concept: "時間詞", discussable: true,
-        prompt: "小美：「我星期六上午要上課，下午有空。」\n小明：「我星期六晚上要打工。」\n派對要約在什麼時候，兩個人都能來？",
-        keywords: ["下午有空", "晚上要打工"],
-        options: [
-          { v: "satpm", t: "星期六下午" },
-          { v: "satam", t: "星期六上午", err: "concept" },
-          { v: "satnight", t: "星期六晚上", err: "concept" },
-          { v: "sunam", t: "星期天上午", err: "relation" },
-        ],
-        answer: ["satpm"],
-        hints: ["把每個人「沒空」的時間刪掉。", "小美上午不行，小明晚上不行。", "答案是星期六下午。"],
-        explain: { text: "時間詞：上午（中午以前）、下午（中午到傍晚）、晚上（天黑以後）。", pos: "✅ 星期六下午兩個人都有空", neg: "❌ 星期六上午：小美要上課" },
-        peer: "我會先把小美和小明「不行」的時間畫掉，剩下的就是答案。" },
-      { id: "L3-invite-1", task: "寫邀請", step: 3, type: "order", concept: "邀請句型",
-        prompt: "寫邀請訊息第一句：請把句子排好。",
-        tokens: ["你", "星期六", "下午", "有空", "嗎"], distractor: "了",
-        answer: "你星期六下午有空嗎",
-        hints: ["時間放在動詞前面。", "句型：你＋時間＋有空嗎？", "答案：你星期六下午有空嗎？"],
-        explain: { text: "中文的時間詞放在動詞前面：主詞＋時間＋動詞。", pos: "✅ 你星期六下午有空嗎？", neg: "❌ 你有空嗎星期六下午？" },
-        tool: "blocks" },
-      { id: "L3-invite-2", task: "寫邀請", step: 3, type: "order", concept: "邀請句型",
-        prompt: "寫邀請訊息第二句：請把句子排好。",
-        tokens: ["歡迎", "你", "來", "我家", "參加", "生日派對"], distractor: "去",
-        answer: "歡迎你來我家參加生日派對",
-        hints: ["用「歡迎你……」開頭。", "句型：歡迎你＋來＋地點＋參加＋活動。", "答案：歡迎你來我家參加生日派對。"],
-        explain: { text: "邀請句型：歡迎你來＋地點＋參加＋活動。", pos: "✅ 歡迎你來我家參加生日派對", neg: "❌ 歡迎你參加來我家生日派對" },
-        tool: "blocks" },
-    ],
-  },
-
-  {
-    id: 4,
-    name: "遷移任務：診所掛號",
-    short: "診所掛號",
-    en: { name: "Final Task: At the Clinic", short: "Clinic" },
-    regulation: "遷移評量",
-    regulationNote: "新的情境，沒有提示。只保留「求助」按鈕（使用會被記錄）。請用你之前學過的方法自己完成。",
-    npc: { name: "診所櫃檯", icon: "🏥" },
-    intro: "你感冒了，要去診所看醫生。請自己完成掛號。",
-    transfer: true,
-    idleSeconds: 9999,
-    passRule: { accuracy: 0.7, text: "無提示正確率 ≥ 70%" },
-    goals: ["不求助完成掛號", "每一題都先檢查再送出"],
-    strategies: [
-      { v: "keyword", t: "先找關鍵字" },
-      { v: "eliminate", t: "刪去法" },
-      { v: "plan", t: "先想好步驟再開始" },
-    ],
-    predicts: ["看不懂科別", "句子順序", "時間", "算錢"],
-    steps: ["選科別", "說明症狀", "選時段", "付費"],
-    tools: [],
-    questions: [
-      { id: "T-1", task: "掛號", step: 0, type: "choice", concept: "詞彙-醫療",
-        prompt: "你：「我喉嚨很痛，一直咳嗽。」要掛哪一科？",
-        keywords: ["喉嚨", "咳嗽"],
-        options: [
-          { v: "ent", t: "耳鼻喉科" },
-          { v: "eye", t: "眼科", err: "concept" },
-          { v: "dent", t: "牙科", err: "concept" },
-          { v: "bone", t: "骨科", err: "concept" },
-        ],
-        answer: ["ent"],
-        hints: ["喉嚨在身體的哪裡？耳朵、鼻子、喉嚨是同一科。"] },
-      { id: "T-2", task: "掛號", step: 1, type: "order", concept: "句型",
-        prompt: "跟櫃檯說明你生病多久了：請把句子排好。",
-        tokens: ["我", "發燒", "兩天", "了"], distractor: "在",
-        answer: "我發燒兩天了",
-        hints: ["句型：我＋症狀＋時間＋了。"] },
-      { id: "T-3", task: "掛號", step: 2, type: "choice", concept: "時間詞",
-        prompt: "看診時間：上午診 9:00–12:00｜下午診 14:00–17:00｜夜診 18:00–21:00\n你下午三點才有空，要掛哪一診？",
-        keywords: ["下午三點"],
-        options: [
-          { v: "pm", t: "下午診" },
-          { v: "am", t: "上午診", err: "concept" },
-          { v: "night", t: "夜診", err: "concept" },
-        ],
-        answer: ["pm"],
-        hints: ["下午三點是 15:00。"] },
-      { id: "T-4", task: "掛號", step: 3, type: "choice", concept: "數字-價格",
-        prompt: "掛號費 150 元，部分負擔 50 元，一共要付多少錢？",
-        keywords: ["150", "50"],
-        options: [
-          { v: "200", t: "200 元" },
-          { v: "150", t: "150 元", err: "careless" },
-          { v: "100", t: "100 元", err: "careless" },
-          { v: "250", t: "250 元", err: "careless" },
-        ],
-        answer: ["200"],
-        hints: ["兩種費用要加起來。"] },
+      ...marketOrder(3, 1, { stall: "tofu", qty: 2, voice: "臭豆腐好香喔！幫我買兩盤。", wrongMeasures: ["杯", "根", "串"], wrongShop: "bun",
+        findHints: ["臭豆腐 = stinky tofu.", "It is a Taiwanese snack. 小吃 means snack.", "Go to the 小吃店."],
+        priceLine: "一盤七十元。", payHints: ["One 盤 costs 七十 (70). You need two.", "70 + 70 = ?", "Pay 140 NT$."],
+        payExplain: "七十 = 70. Total = price for one × how many.", payNeg: "❌ 70 NT$ (that is the price for only one plate)", confuse: [17, 700] }),
+      ...marketOrder(3, 2, { stall: "corn", qty: 3, voice: "朋友也要來，烤玉米買三根。", wrongMeasures: ["杯", "塊", "碗"], wrongShop: "chicken",
+        findHints: ["You bought 烤玉米 in Level 1. It is grilled corn.", "Look for a sign with 玉米 in it.", "Go to the 玉米店."],
+        priceLine: "一根六十元。", payHints: ["One 根 costs 六十 (60). You need three.", "60 + 60 + 60 = ?", "Pay 180 NT$."],
+        payExplain: "六十 = 60. Total = price for one × how many.", payNeg: "❌ 60 NT$ (that is the price for only one)", confuse: [16, 600] }),
+      ...marketOrder(3, 3, { stall: "noodle", qty: 2, voice: "最後再買兩碗牛肉麵，我們一起吃！", wrongMeasures: ["塊", "杯", "根"], wrongShop: "tofu",
+        findHints: ["You bought 牛肉麵 in Level 2. It is beef noodle soup.", "Look for a sign with 麵 in it.", "Go to the 麵店."],
+        priceLine: "一碗一百二十元。", payHints: ["One 碗 costs 一百二十 (120). You need two.", "120 + 120 = ?", "Pay 240 NT$."],
+        payExplain: "一百二十 = 120. Total = price for one × how many.", payNeg: "❌ 120 NT$ (that is the price for only one bowl)", confuse: [102, 204, 100] }),
     ],
   },
 ];
+// 三關的步驟、策略、預測困難都相同
+LEVELS.slice(1).forEach((l) => {
+  ["strategies", "predicts", "steps"].forEach((k) => { l[k] = LEVELS[0][k]; l.en[k] = LEVELS[0].en[k]; });
+});
 
 const DIARY_NEXT = ["先聽關鍵字", "送出前先檢查", "先打開工具看一看", "不懂就早點求助", "先想好順序再開始"];
 const DIARY_NEXT_EN = ["Listen for key words first", "Check before I answer", "Open the tools and take a look", "Ask for help early if I don't understand", "Plan the order before I start"];
 
-// ───────── 語音台詞（第一關）─────────
+// ───────── 語音台詞─────────
 // 有音檔時播放 game/audio/<檔名>.mp3；沒有音檔就用瀏覽器內建語音念同一句。
 // 檔名和台詞的對照表也整理在 game/audio/台詞清單.md，給組員用 TTSMaker 生成。
 const VOICE = {
@@ -445,6 +244,19 @@ const VOICE = {
   xiaoan_back: "都買好了嗎？回來找我吧！",
   xiaoan_thanks: "哇，都買對了，謝謝你！",
   xiaoan_closed: "這攤今天休息喔，換一攤吧。",
+  l2_intro: LEVELS[1].intro,
+  l3_intro: LEVELS[2].intro,
+  guide_find: GUIDE.find.say,
+  guide_order: GUIDE.order.say,
+  guide_pay: GUIDE.pay.say,
 };
+// 第二、三關的訂單：l2_order1_voice（小安要什麼）、l2_order1_ok（點餐正確）、l2_order1_price（價錢）；同樣的句子只列一次
+LEVELS.slice(1).forEach((l) => l.questions.forEach((q) => {
+  const add = (k, text) => { if (!Object.values(VOICE).includes(text)) VOICE[k] = text; };
+  const key = `l${l.id}_order${q.id.split("-")[1]}`;
+  if (q.kind === "find") add(key + "_voice", q.audio);
+  if (q.kind === "order") add(key + "_ok", q.okLine);
+  if (q.kind === "pay") add(key + "_price", q.audio);
+}));
 STALLS.forEach((s) => { VOICE["call_" + s.key] = s.call; });
 const VOICE_BY_TEXT = Object.fromEntries(Object.entries(VOICE).map(([k, v]) => [v, k]));

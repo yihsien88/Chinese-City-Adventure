@@ -1,5 +1,6 @@
 // 拼音（表徵鷹架）
-// - 第一關所有中文對話、招牌、說明裡的中文都附拼音（<ruby>，標在字上方）
+// - 第三關（pinyin: false）全部沒有拼音，除非玩家自己打開
+// - 第一、二關所有中文對話、招牌、說明裡的中文都附拼音（<ruby>，標在字上方）
 // - 點餐的「詞語卡」平常不附拼音；這一題答錯後才顯示（並記錄為表徵鷹架）
 "use strict";
 
@@ -16,6 +17,9 @@ const PY_WORDS = {
   一杯: "yì bēi", 一根: "yì gēn", 一個: "yí ge", 一碗: "yì wǎn", 一塊: "yí kuài", 一串: "yí chuàn", 一盤: "yì pán",
   一次: "yí cì", 一攤: "yì tān", 一下: "yíxià", 不是: "bú shì", 不對: "bú duì", 不夠: "bú gòu",
   兩個: "liǎng ge", 三個: "sān ge", 五十: "wǔshí", 六十: "liùshí", 十六: "shíliù", 二十: "èrshí", 一百: "yìbǎi",
+  // 第二、三關
+  有問題: "yǒu wèntí", 一起: "yìqǐ", 天氣: "tiānqì", 朋友: "péngyou", 最後: "zuìhòu", 自己: "zìjǐ", 試試看: "shìshi kàn", 這次: "zhè cì", 哪一種: "nǎ yì zhǒng", 東西: "dōngxi", 覺得: "juéde", 樣子: "yàngzi", 小吃: "xiǎochī", 甜點: "tiándiǎn",
+  八十: "bāshí", 七十: "qīshí", 三十: "sānshí", 一百二十: "yìbǎi èrshí", 一串糖葫蘆: "yí chuàn tánghúlu",
   好喝: "hǎohē", 剛炸: "gāng zhá", 熱騰騰: "rè téngténg", 香噴噴: "xiāng pēnpēn", 酸酸甜甜: "suānsuān tiántián",
 };
 const PY_CHARS = {
@@ -32,6 +36,7 @@ const PY_CHARS = {
   收: "shōu", 您: "nín", 元: "yuán", 老: "lǎo", 闆: "bǎn", 安: "ān", 雞: "jī", 排: "pái", 牛: "niú", 肉: "ròu",
   糖: "táng", 葫: "hú", 蘆: "lu", 臭: "chòu", 豆: "dòu", 腐: "fu", 剛: "gāng", 騰: "téng", 熱: "rè", 香: "xiāng",
   噴: "pēn", 漿: "jiāng", 酸: "suān", 又: "yòu", 脆: "cuì", 喝: "hē", 差: "chà", 和: "hé", 室: "shì", 友: "yǒu",
+  餓: "è", 冷: "lěng", 七: "qī", 八: "bā", 拼: "pīn", 音: "yīn", 試: "shì", 看: "kàn", 先: "xiān", 算: "suàn", 最: "zuì", 後: "hòu", 也: "yě", 店: "diàn", 開: "kāi", 它: "tā",
 };
 const PY_WORD_LIST = Object.keys(PY_WORDS).sort((a, b) => b.length - a.length);
 const PY_MISSING = new Set(); // 除錯用：字典裡沒有的中文字
@@ -39,9 +44,13 @@ const isHan = (c) => /[㐀-鿿]/.test(c);
 
 function ruby(word, py) { return `<ruby>${esc(word)}<rt>${esc(py)}</rt></ruby>`; }
 
+// 這一關現在要不要顯示拼音
+function pyOff() { return !!(G && G.lv && lvDef().pinyin === false && !G.lv.pinyinNow); }
+
 // 把一段文字（中文對話、或夾著中文詞的英文說明）的中文全部附上拼音
 function pyText(text) {
   const s = String(text ?? "");
+  if (pyOff()) return esc(s);
   let out = "", i = 0;
   while (i < s.length) {
     if (!isHan(s[i])) {
@@ -65,12 +74,12 @@ function pyOf(word) {
   return [...word].map((c) => PY_CHARS[c] || "").join(" ").trim();
 }
 // 詞語卡：show 為 true 才附拼音
-function pyWord(word, show) { return show ? ruby(word, pyOf(word)) : esc(word); }
+function pyWord(word, show) { return show && !pyOff() ? ruby(word, pyOf(word)) : esc(word); }
 
 // 點餐答錯：這一題的詞語卡開始顯示拼音（表徵鷹架，每題記錄一次）
 function pyOnError(def) {
   const q = G.q;
-  if (!q || q.pinyinOn) return;
+  if (!q || q.pinyinOn || pyOff()) return;
   q.pinyinOn = true;
   G.pinyinShown = (G.pinyinShown || 0) + 1;
   if (q.scaffoldTypes) q.scaffoldTypes.add("representational");
@@ -80,8 +89,11 @@ function pyOnError(def) {
 
 function pinyinStatus() {
   if (!G || !G.lv || !lvDef().world) return "—";
+  if (lvDef().pinyin === false) return G.lv.pinyinNow ? "玩家自己打開" : "關閉（第三關）";
   return `對話常駐；字卡答錯才顯示（已 ${G.pinyinShown || 0} 次）`;
 }
 window.pyText = pyText;
+window.pyOf = pyOf;
+window.pyOff = pyOff;
 window.pyOnError = pyOnError;
 window.pinyinStatus = pinyinStatus;

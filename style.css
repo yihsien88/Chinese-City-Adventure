@@ -199,8 +199,9 @@ label.full { margin-bottom: 12px; }
 #whud .btn, #wstage .btn { font-size: .92em; padding: .35em .8em; }
 #whud .btn img { width: 1.4em; height: 1.4em; vertical-align: middle; margin-right: .2em; }
 ruby { ruby-position: over; }
-rt { font-size: .55em; color: #b45309; font-weight: 600; letter-spacing: .02em; }
+rt { padding: 0 .2em; font-size: .55em; color: #b45309; font-weight: 600; letter-spacing: .02em; }
 #whud rt { color: #fcd34d; }
+#whud .hud-list rt, #whud .hud-task rt, #whud .hud-bubble rt, #whud .hud-flash rt { color: #92400e; }
 .hud-list rt, .hud-task rt { color: #b45309; }
 
 /* 左上：關卡與工具 */
@@ -327,3 +328,10 @@ rt { font-size: .55em; color: #b45309; font-weight: 600; letter-spacing: .02em; 
 /* 自動收起的工具：按鈕閃幾下，提醒需要時可以自己打開 */
 .btn.glow { animation: toolglow .9s ease-in-out 5; }
 @keyframes toolglow { 0%,100% { box-shadow: 0 0 0 0 rgba(255,213,74,0); } 50% { box-shadow: 0 0 0 .35em rgba(255,213,74,.95); background: #fff3c4; } }
+
+/* ───────── 三關夜市：第三關說明、ready 建議 ───────── */
+.note { background: #fff3c4; border-radius: .5em; padding: .4em .7em; margin: .5em 0; color: #3a2410; }
+.ready { background: #f4ead8; border: 2px solid #d6c2a1; border-radius: .7em; padding: .5em .8em; }
+.ready.yes { background: #fff3c4; border-color: #f2b134; }
+.ready p { margin: .3em 0; line-height: 1.5; }
+.hud-tl { flex-wrap: wrap; width: 24%; } /* 名稱和按鈕排成兩行，才不會被任務列蓋住 */

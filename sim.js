@@ -1,4 +1,4 @@
-// 模擬玩家：自動重現四種玩家的歷程，供成果展示截圖
+// 模擬玩家：自動重現五種玩家的歷程，供成果展示截圖
 // 機器人和真人走的是同一套遊戲引擎（submitAnswer、respondCard、tickIdle…），只是自動作答。
 "use strict";
 
@@ -9,11 +9,11 @@ const SIM = {
   PROFILES: {
     A: { name: "A 概念困難型", desc: "量詞反覆錯誤 → 認知＋工具／表徵鷹架", stopAfter: 1,
       diary: { help: "認知鷹架", next: "先打開工具看一看", text: "量詞要看東西裝在什麼裡面。" } },
-    B: { name: "B 程序／策略困難型", desc: "卡在步驟、重複走錯路線 → 程序＋策略鷹架", startLevel: 1, stopAfter: 2,
-      diary: { help: "策略鷹架", next: "先想好順序再開始", text: "先看地圖倒推比較快。" } },
+    B: { name: "B 程序／策略困難型", desc: "卡在步驟、一直只付一份的錢 → 程序＋策略鷹架", startLevel: 1, stopAfter: 2,
+      diary: { help: "策略鷹架", next: "先想好順序再開始", text: "先聽一個多少錢，再算總共。" } },
     C: { name: "C 低投入／挫折型", desc: "連續失敗、亂點、閒置 → 情意＋同儕鷹架", stopAfter: 1,
       diary: { help: "同儕／社會鷹架", next: "不懂就早點求助", text: "一次只想一件事就不會那麼緊張。" } },
-    D: { name: "D 高自主型", desc: "主動計畫、檢查 → 鷹架淡出、提高挑戰", stopAfter: 4,
+    D: { name: "D 高自主型", desc: "主動計畫、檢查 → 鷹架淡出、挑戰沒有拼音的第三關", stopAfter: 3,
       diary: { help: "都沒有用到", next: "送出前先檢查", text: "先找關鍵字再檢查，正確率很高。" } },
     E: { name: "E 提示依賴型（任務六案例）", desc: "答得快但靠提示答對 → DDA 維持難度、啟用提示鎖", stopAfter: 2,
       diary: { help: "提示", next: "不懂就早點求助", text: "提示很好用。" } },
@@ -65,7 +65,7 @@ const SIM = {
         return false;
       case "levelEnd":
         if (L.id >= P.stopAfter) return true;
-        nextLevel();
+        if (L.readyGate) chooseChallenge("challenge"); else nextLevel();
         return false;
       default:
         return true;
@@ -85,10 +85,10 @@ const SIM = {
         o = wrong.find((x) => x.v === fixed) || wrong.find((x) => x.err === prefer) || wrong[0];
       }
       q.sel = o.v;
-      if (def.kind === "find") worldTeleport(o.v); // 第一關：角色直接走到選的攤位
+      if (def.kind) worldTeleport(o.v); // 走動式關卡：角色直接走到選的地點
     } else if (def.type === "pay") {
       // 付錢：答錯時付「一份的錢」（粗心）或聽錯的數字（概念）
-      const wrong = def.qty > 1 && prefer !== "concept" ? def.unit : def.amount === 60 && def.unit === 60 ? 16 : def.unit;
+      const wrong = def.qty > 1 && prefer !== "concept" ? def.unit : def.amount === 60 && def.unit === 60 ? 16 : def.qty > 1 ? def.unit : def.amount - 10;
       q.paid = coinsFor(correct ? def.amount : wrong);
     } else {
       const used = new Set();
@@ -117,11 +117,11 @@ const SIM = {
       if (def.concept === "量詞" && !mem.learned) SIM.submit({ correct: false, rt: 10, check: mem.n % 2 === 0, prefer: "concept" });
       else SIM.submit({ correct: true, rt: 9, check: mem.n % 2 === 0 });
     },
-    // B：概念會，但在「問路」停住不知道下一步；選路線時一直用同一個錯誤方法
+    // B：聽得懂、量詞也會，但一開始停住不知道下一步；付錢時一直用同一個錯誤方法（只付一份的錢）
     B(mem) {
       const def = G.q.def;
       if (def.id === "L2-1-1" && !mem.idled) { mem.idled = true; SIM.idle(50); return; }
-      if (def.id === "L2-1-2" && !mem.stratOK) { SIM.submit({ correct: false, rt: 9, check: true, fixed: "blue" }); return; }
+      if (def.id === "L2-1-3" && !mem.stratOK) { SIM.submit({ correct: false, rt: 9, check: true }); return; }
       SIM.submit({ correct: true, rt: 8, check: true });
     },
     // C：先慢慢答錯，接著亂點（1.5 秒）、休息不理會，閒置 70 秒；得到情意＋同儕支持後重新投入
@@ -150,7 +150,7 @@ const SIM = {
       case "cognitive": respondCard(c.id, c.level >= 4 ? "check" : "ok", { choice: "pos" }); mem.learned = true; break;
       case "procedural": respondCard(c.id, "ok"); break;
       case "strategic": {
-        const s = G.lv.def.strategies.find((x) => ["map", "cards", "plan"].includes(x.v)) || G.lv.def.strategies[1];
+        const s = G.lv.def.strategies.find((x) => x.v === (key === "B" ? "plan" : "cards"));
         respondCard(c.id, "pick", { strategy: s.v, reason: "原本的方法一直錯" });
         mem.stratOK = true;
         break;
